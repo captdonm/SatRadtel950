@@ -1,0 +1,20 @@
+[package]
+name = "satrec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "SatRadtel950's pass recorder: resampling, IMA ADPCM and u-law coding, recordings in the SPI flash, the SSTV auto start, playback with a VIS header and WAV export; no_std, no alloc"
+
+[features]
+# The simulated NOR flash for the tests and the PC tools. The firmware turns it off.
+default = ["std"]
+std = []
+
+[dependencies]
+ferrite-core.workspace = true
+usstv.workspace = true
+
+[lints]
+workspace = true
