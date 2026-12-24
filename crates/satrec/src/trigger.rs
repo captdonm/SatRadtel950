@@ -97,12 +97,13 @@ impl SyncTrain {
         if self.n < NEED + 1 {
             return None;
         }
-        let mut best: Option<(&'static Mode, f32)> = None;
+        // the best: fewest pulses missed (Robot 72's syncs are Robot 36's every other), then the closest
+        let mut best: Option<(&'static Mode, u32, f32)> = None;
         'modes: for &m in MODES.iter() {
             let period = m.frame_us() as f32 / 1000.0;
             let tol = (0.01 * period).max(3.0);
             let p = &self.pulses[self.n - NEED - 1..self.n];
-            let mut err = 0.0;
+            let (mut err, mut missed) = (0.0, 0u32);
             for w in p.windows(2) {
                 let (a, b) = (w[0], w[1]);
                 if !sync_len_ok(m, a.1) || !sync_len_ok(m, b.1) {
@@ -119,12 +120,13 @@ impl SyncTrain {
                     continue 'modes;
                 }
                 err += e / period;
+                missed += k as u32 - 1;
             }
-            if best.is_none_or(|(_, b)| err < b) {
-                best = Some((m, err));
+            if best.is_none_or(|(_, bm, be)| (missed, err) < (bm, be)) {
+                best = Some((m, missed, err));
             }
         }
-        best.map(|(m, _)| m)
+        best.map(|(m, _, _)| m)
     }
 }
 
@@ -266,11 +268,12 @@ mod tests {
 
     #[test]
     fn each_mode_is_found_from_its_syncs() {
-        for m in [&ROBOT36, &MARTIN1, &SCOTTIE1, &PD90_MODE, &PD120_MODE] {
+        let _ = (&MARTIN1, &SCOTTIE1, &PD90_MODE, &PD120_MODE);
+        for &m in MODES.iter() {
             let (found, at) = find(&no_vis(m, 3.0)).unwrap_or_else(|| panic!("{} not found", m.name));
             assert_eq!(found.name, m.name);
-            // five syncs: under 4 s for PD120's half-second frames
-            assert!(at < 4.0, "{}: {at} s", m.name);
+            // five syncs (a missed one allowed): about 5 frames, 6 s for Scottie DX's second-long frames
+            assert!(at < 3.0 + 6.0 * m.frame_us() as f32 / 1e6, "{}: {at} s", m.name);
         }
     }
 

@@ -313,6 +313,17 @@ mod tests {
     }
 
     #[test]
+    fn pd180_the_iss_mode_records_and_decodes_again() {
+        let m = usstv::Mode::by_vis(96).unwrap();
+        let (mut f, e) = radio_records(&picture(m));
+        assert_eq!((e.meta.mode().unwrap().name, e.meta.codec), ("PD180", crate::Codec::Adpcm8k));
+        let got = phone_decodes(&mut f, &e);
+        assert_eq!((got.mode, got.complete, got.lines.len()), (Some("PD180"), Some(true), 248));
+        let (_, mid) = got.lines[60];
+        assert!(red(mid[40]) > 22 && red(mid[280]) < 9, "{} {}", red(mid[40]), red(mid[280]));
+    }
+
+    #[test]
     fn a_picture_with_its_vis_missed_still_records_and_decodes() {
         // the VIS and the first 3 s lost
         let mut e = Encoder::new(&ROBOT36, 24_000, 12_000);

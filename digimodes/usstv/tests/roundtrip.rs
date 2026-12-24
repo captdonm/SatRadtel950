@@ -69,17 +69,16 @@ impl Noise {
     }
 }
 
-/// The picture's height as sent: PD120 sends 496 lines (two a frame), which the receiver averages into its 248.
+/// The picture's height as sent: PD120 sends 496 lines (two a frame), which the receiver averages into its 248;
+/// Pasokon 496, of which the receiver keeps every other.
 fn sent_h(mode: &Mode) -> usize {
-    if mode.layout == usstv::mode::Layout::Pd && mode.lines == mode.frames { 2 * mode.lines as usize } else { mode.lines as usize }
+    mode.sent_lines() as usize
 }
 
-/// What received line `y` should be: the card's line, or for PD120 the average of the two sent for it.
+/// What received line `y` should be: the card's line it came from, or for PD120 the average of the two sent for it.
 fn expected(mode: &Mode, card: &Card, x: usize, y: usize) -> (u8, u8, u8) {
-    if sent_h(mode) == mode.lines as usize {
-        return card.px(x, y);
-    }
-    let (a, b) = (card.px(x, 2 * y), card.px(x, 2 * y + 1));
+    let (ra, rb) = mode.rows_of(y as u16);
+    let (a, b) = (card.px(x, ra as usize), card.px(x, rb as usize));
     let m = |p: u8, q: u8| ((p as u16 + q as u16) / 2) as u8;
     (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }
@@ -165,8 +164,8 @@ fn every_mode_clean() {
         let ys: Vec<u16> = got.lines.iter().map(|l| l.0).collect();
         assert!(ys.windows(2).all(|w| w[1] == w[0] + 1) && ys[0] == 0, "{}: lines in order", m.name);
         println!("{:10} clean: mean error {mean:.1}, worst line {worst:.1}", m.name);
-        // Robot 36's colour pixels are 0.14 ms: the discriminator's filters soften them most
-        let (mm, mw) = if m.vis == 8 { (9.0, 14.0) } else { (4.0, 7.0) };
+        // Robot 36's colour pixels are 0.14 ms (Robot 24's 0.14 too): the discriminator's filters soften them most
+        let (mm, mw) = if short_pixels(m) { (9.0, 14.0) } else { (4.0, 7.0) };
         assert!(mean < mm && worst < mw, "{}: mean {mean}, worst {worst}", m.name);
     }
 }
@@ -179,7 +178,7 @@ fn every_mode_noisy() {
         assert_eq!(got.mode, Some(m.name), "VIS");
         assert_eq!(got.lines.len(), m.lines as usize, "{}", m.name);
         println!("{:10} noisy: mean error {mean:.1}, worst line {worst:.1}", m.name);
-        let mm = if m.vis == 8 { 42.0 } else { 28.0 };
+        let mm = if short_pixels(m) { 42.0 } else { 28.0 };
         assert!(mean < mm, "{}: mean {mean}", m.name);
     }
 }
@@ -194,7 +193,7 @@ fn slant_corrected() {
             let (got, mean, worst) = run(m, rate, 500.0, true);
             assert_eq!(got.lines.len(), m.lines as usize, "{} {ppm}", m.name);
             println!("{:10} {ppm:+} ppm: mean error {mean:.1}, worst line {worst:.1}", m.name);
-            let mm = if m.vis == 8 { 14.0 } else { 8.0 };
+            let mm = if short_pixels(m) { 14.0 } else { 8.0 };
             assert!(mean < mm && worst < 30.0, "{} {ppm} ppm: mean {mean}, worst {worst}", m.name);
         }
     }
@@ -204,8 +203,9 @@ fn slant_corrected() {
 fn forced_mode_without_vis() {
     for &m in MODES.iter() {
         let (got, mean, _) = run(m, 24_000, 300.0, false);
-        // the first frame or two go to finding the sync
-        assert!(got.lines.len() + 4 >= m.lines as usize, "{}: {} lines", m.name, got.lines.len());
+        // the first frame or two go to finding the sync (one more for Scottie DX's second-long frames)
+        let lost = if m.frame_us() >= 1_000_000 { 5 } else { 4 };
+        assert!(got.lines.len() + lost >= m.lines as usize, "{}: {} lines", m.name, got.lines.len());
         println!("{:10} forced: {} lines, mean error {mean:.1}", m.name, got.lines.len());
         assert!(mean < 12.0, "{}: mean {mean}", m.name);
     }
@@ -248,6 +248,44 @@ fn lengths() {
     assert!((secs(&usstv::mode::SCOTTIE1) - 109.6).abs() < 0.2);
     assert!((secs(&usstv::mode::PD90_MODE) - 89.99).abs() < 0.1);
     assert!((secs(&usstv::mode::PD120_MODE) - 126.1).abs() < 0.1);
+    // SatRadtel950's: QSSTV's image times (its table, ON4QZ), within 0.1 %
+    for (name, qsstv) in [
+        ("Martin M2", 58.064),
+        ("Scottie S2", 71.0945),
+        ("Scottie DX", 268.8938),
+        ("SC2-60", 61.5435),
+        ("SC2-120", 121.7425),
+        ("SC2-180", 182.0385),
+        ("Robot 24", 24.0015),
+        ("Robot 72", 72.005),
+        ("Pasokon P3", 203.0642),
+        ("Pasokon P5", 304.596),
+        ("Pasokon P7", 406.128),
+        ("PD50", 49.6877),
+        ("PD160", 160.8942),
+        ("PD180", 187.0645),
+        ("PD240", 248.017),
+        ("PD290", 288.702),
+    ] {
+        let m = MODES.iter().find(|m| m.name == name).unwrap();
+        let err = (secs(m) - qsstv as f32).abs() / qsstv as f32;
+        assert!(err < 0.001, "{name}: {} s, QSSTV {qsstv}", secs(m));
+    }
+}
+
+/// Every mode's VIS code is its own, and every mode fits the receiver's limits.
+#[test]
+fn modes_are_distinct_and_fit() {
+    for (i, a) in MODES.iter().enumerate() {
+        assert!(a.vis < 128 && a.lines as usize <= usstv::mode::MAX_LINES, "{}", a.name);
+        for b in &MODES[i + 1..] {
+            assert_ne!(a.vis, b.vis, "{} and {}", a.name, b.name);
+            assert_ne!(a.name, b.name);
+        }
+        // the lines a picture gives: each once, in order
+        let ys: Vec<u16> = (0..a.frames).flat_map(|f| a.lines_of(f)).collect();
+        assert_eq!(ys, (0..a.lines).collect::<Vec<_>>(), "{}", a.name);
+    }
 }
 
 #[test]
@@ -259,6 +297,11 @@ fn survey() {
             println!("{:10} {what:6} lines {:3} end {:?} mean {mean:5.1} worst {worst:5.1}", m.name, got.lines.len(), got.end);
         }
     }
+}
+
+/// Robot 36 and Robot 24: colour scanned in half a luma line, 0.14 ms a pixel.
+fn short_pixels(m: &Mode) -> bool {
+    matches!(m.vis, 8 | 4)
 }
 
 /// Writes decoded pictures to target/sstv/ (PPM) for a look.
@@ -326,7 +369,11 @@ fn right_edge_clean() {
         }
         let edge = s / n;
         println!("{:10} right edge {edge:.1} (whole {mean:.1})", m.name);
-        assert!(edge < RIGHT_EDGE_MAX, "{}: the right edge {edge:.1} off", m.name);
+        // scans under 100 ms run straight into the next scan in PD50 (13.4) and Wraase SC2-60 (14.9): the last few
+        // pixels, 0.25 to 0.3 ms each, take some of the next scan's level
+        let fastest = m.even.iter().filter(|s| matches!(s, usstv::mode::Seg::Scan(..))).map(|s| s.us()).min().unwrap_or(u32::MAX);
+        let max = if fastest < 100_000 { 16.0 } else { RIGHT_EDGE_MAX };
+        assert!(edge < max, "{}: the right edge {edge:.1} off", m.name);
     }
 }
 /// Under 10 in every mode with the guard (PD120 9.8); without it Robot 36 was 54.9, Scottie 15.9, PD90 15.2, PD120 20.

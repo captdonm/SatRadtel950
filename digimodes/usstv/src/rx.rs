@@ -609,11 +609,20 @@ impl Decoder {
         let mut px = [0u16; WIDTH];
         let f = i.frame;
         match i.mode.layout {
-            Layout::Rgb => {
-                for x in 0..WIDTH {
-                    px[x] = rgb565(c[0][x], c[1][x], c[2][x]);
+            Layout::Rgb | Layout::Yuv => {
+                let lines = i.mode.lines_of(f);
+                if lines.is_empty() {
+                    return; // a frame skipped (Pasokon's 496 into 248)
                 }
-                sink.line(f, &px);
+                for x in 0..WIDTH {
+                    px[x] = if i.mode.layout == Layout::Rgb {
+                        rgb565(c[0][x], c[1][x], c[2][x])
+                    } else {
+                        let (r, g, b) = to_rgb(c[0][x], c[1][x], c[2][x]);
+                        rgb565(r, g, b)
+                    };
+                }
+                sink.line(lines.start, &px);
             }
             Layout::Robot if f.is_multiple_of(2) => {
                 self.keep_y = c[0];
@@ -630,6 +639,9 @@ impl Decoder {
             }
             Layout::Pd => {
                 let lines = i.mode.lines_of(f);
+                if lines.is_empty() {
+                    return; // a frame skipped (PD290's 308 into 256)
+                }
                 if lines.len() == 1 {
                     for x in 0..WIDTH {
                         let y = ((c[0][x] as u16 + c[3][x] as u16) / 2) as u8;

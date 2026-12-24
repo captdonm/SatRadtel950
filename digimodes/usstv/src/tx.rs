@@ -137,13 +137,14 @@ impl Encoder {
 
     fn value(&self, pic: &mut impl Picture, ch: Chan, x: usize) -> u8 {
         let Part::Frame(f) = self.part else { return 0 };
-        let last = self.mode.lines as usize - 1;
+        let last = self.mode.sent_lines() as usize - 1;
         let (a, b) = match self.mode.layout {
-            Layout::Rgb => (f as usize, f as usize),
+            Layout::Rgb | Layout::Yuv => (f as usize, f as usize),
             Layout::Robot if f % 2 == 0 => (f as usize, (f as usize + 1).min(last)),
             Layout::Robot => (f as usize - 1, f as usize),
             // PD120: a frame's two lines are the picture's 2f and 2f + 1 (the receiver gives out their average)
-            Layout::Pd if self.mode.lines == self.mode.frames => (2 * f as usize, 2 * f as usize + 1),
+            // (and PD290's, whose receiver skips some frames)
+            Layout::Pd if self.mode.lines <= self.mode.frames => (2 * f as usize, 2 * f as usize + 1),
             Layout::Pd => {
                 let l = self.mode.lines_of(f);
                 (l.start as usize, l.end as usize - 1)
