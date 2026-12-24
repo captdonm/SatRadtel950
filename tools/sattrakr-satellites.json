@@ -1,0 +1,1512 @@
+{
+  "source": "W8CPT-SatTrakR satellite list. The SatTrakR app and other programs or AIs read this file.",
+  "updated": "2026-12-23",
+  "count": 80,
+  "notes": "downlink_mhz = what you hear from the satellite, uplink_mhz = what you transmit to it, in MHz. null = none or unknown. Orbit data (TLEs) is NOT in this file: get it from CelesTrak or PE0SAT using norad_ids (or search_names when norad_ids is empty). Status changes often, so verify against https://status.amsat.org/ before relying on a satellite. on_by_default says whether the SatTrakR app switches the satellite on for a new user. mode = what the satellite does, in plain words. active = whether it is on all the time, on a schedule, or sometimes; \"Unknown, check status.amsat.org\" means that has not been confirmed. details = optional long description (up to 3000 characters). When a satellite has one, its pass page shows a \"Tap here to read all\" link that opens it in a window, and web links in it can be tapped.",
+  "how_to_edit": "Add a satellite: copy a block, give it a new unique key, set name, group (FM Voice, SSTV, Linear/SSB, APRS, Data, TEVEL2 Group, Weather (receive only), Decommissioned (no signal) or Other (all keps)), downlink_mhz, uplink_mhz, norad_ids, search_names (UPPER CASE names as they appear in the orbit files), on_by_default and note. Remove a satellite from the app: add \"remove\": true to its block (do not just delete the block). Then raise count, set updated to today and publish the file.",
+  "satellites": [
+    {
+      "key": "ISS-FM",
+      "name": "ISS FM",
+      "group": "FM Voice",
+      "downlink_mhz": 437.8,
+      "uplink_mhz": 145.99,
+      "norad_ids": [
+        25544
+      ],
+      "search_names": [
+        "ISS (ZARYA)"
+      ],
+      "pl_tone": "67.0 Hz",
+      "on_by_default": true,
+      "note": "FM voice repeater: downlink 437.800 MHz, uplink 145.990 MHz with a 67 Hz tone. It is not always switched on. School contacts (astronauts answering student questions) are scheduled. You can listen to the astronaut side during the pass on 145.800 MHz FM; that is listen only, not a repeater.",
+      "mode": "FM voice repeater (cross-band: transmit on 145.990, listen on 437.800)",
+      "active": "Not always on. Check ariss.org for the current status."
+    },
+    {
+      "key": "ISS-STEM",
+      "name": "ISS School Contacts (listen only)",
+      "group": "FM Voice",
+      "downlink_mhz": 145.8,
+      "uplink_mhz": null,
+      "norad_ids": [
+        25544
+      ],
+      "search_names": [
+        "ISS (ZARYA)"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Scheduled ARISS school contacts: astronauts on the ISS answer questions from students over amateur radio. You can listen to the astronaut side during the pass on 145.800 MHz FM. Listen only, do not transmit. Contacts happen only at announced times, so check ariss.org for the schedule.",
+      "mode": "Listen-only: the astronaut side of school contacts on 145.800 MHz FM",
+      "active": "Scheduled contacts only, announced at ariss.org"
+    },
+    {
+      "key": "SO-50",
+      "name": "SO-50",
+      "group": "FM Voice",
+      "downlink_mhz": 436.795,
+      "uplink_mhz": 145.85,
+      "norad_ids": [
+        27607
+      ],
+      "search_names": [
+        "SAUDISAT 1C",
+        "SO-50"
+      ],
+      "pl_tone": "67.0 Hz (arm timer: 74.4 Hz)",
+      "on_by_default": true,
+      "note": null,
+      "mode": "FM voice repeater (V/U)",
+      "active": "On request: a 74.4 Hz tone arms it for a few minutes, then use 67.0 Hz"
+    },
+    {
+      "key": "AO-91",
+      "name": "AO-91",
+      "group": "FM Voice",
+      "downlink_mhz": 145.96,
+      "uplink_mhz": 435.25,
+      "norad_ids": [
+        43017
+      ],
+      "search_names": [
+        "AO-91",
+        "RADFXSAT"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": null,
+      "mode": "FM voice repeater (V/U)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "AO-95",
+      "name": "AO-95",
+      "group": "FM Voice",
+      "downlink_mhz": 145.92,
+      "uplink_mhz": 435.3,
+      "norad_ids": [
+        43770
+      ],
+      "search_names": [
+        "AO-95"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "AMSAT lists only its beacon as working (Feb 2026), not the FM transponder.",
+      "mode": "FM voice repeater (V/U)",
+      "active": "Only the beacon works per AMSAT (Feb 2026), not the FM transponder"
+    },
+    {
+      "key": "IO-86",
+      "name": "IO-86",
+      "group": "FM Voice",
+      "downlink_mhz": 435.88,
+      "uplink_mhz": 145.88,
+      "norad_ids": [
+        40931
+      ],
+      "search_names": [
+        "IO-86",
+        "LAPAN-ORARI"
+      ],
+      "pl_tone": "88.5 Hz",
+      "on_by_default": false,
+      "note": "Its orbit data comes from volunteers, not CelesTrak, so it can be missing. Its orbit is tilted only 6°, so it is seen only from near the equator. It also has an APRS digipeater (145.825 MHz) and SSTV (PD50), listed under APRS and SSTV.",
+      "mode": "FM voice repeater (V/U)",
+      "active": "Unknown, check https://status.amsat.org. Only seen near the equator"
+    },
+    {
+      "key": "PO-101",
+      "name": "PO-101",
+      "group": "FM Voice",
+      "downlink_mhz": 145.9,
+      "uplink_mhz": 437.5,
+      "norad_ids": [
+        43678
+      ],
+      "search_names": [
+        "PO-101",
+        "DIWATA-2"
+      ],
+      "pl_tone": "141.3 Hz",
+      "on_by_default": false,
+      "note": "Possibly down since January 2026.",
+      "mode": "FM voice repeater (V/U)",
+      "active": "Possibly down since January 2026"
+    },
+    {
+      "key": "CAS-3H",
+      "name": "LilacSat-2",
+      "group": "FM Voice",
+      "downlink_mhz": 437.2,
+      "uplink_mhz": 144.35,
+      "norad_ids": [
+        40908
+      ],
+      "search_names": [
+        "LILACSAT-2",
+        "CAS-3H"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": null,
+      "mode": "FM voice repeater (LilacSat-2)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "AO-27",
+      "name": "AO-27",
+      "group": "FM Voice",
+      "downlink_mhz": 436.795,
+      "uplink_mhz": 145.85,
+      "norad_ids": [
+        22825
+      ],
+      "search_names": [
+        "AO-27",
+        "EYESAT 1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "AMSAT lists it as non-operational (Feb 2026).",
+      "mode": "FM voice repeater (V/U)",
+      "active": "Non-operational per AMSAT (Feb 2026)"
+    },
+    {
+      "key": "TIANGONG",
+      "name": "Tiangong (CSS)",
+      "group": "FM Voice",
+      "downlink_mhz": 436.51,
+      "uplink_mhz": 145.875,
+      "norad_ids": [
+        48274
+      ],
+      "search_names": [
+        "CSS (TIANHE)",
+        "TIANHE",
+        "TIANGONG"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": null,
+      "mode": "FM voice repeater on the Chinese space station (V/U)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "RS95S",
+      "name": "RS95S (QMR-KWT-2)",
+      "group": "FM Voice",
+      "downlink_mhz": 436.95,
+      "uplink_mhz": 145.92,
+      "norad_ids": [
+        67291
+      ],
+      "search_names": [
+        "RS95S",
+        "QMR-KWT-2",
+        "QMR-KWT 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM repeater on the QMR-KWT-2 CubeSat (Kuwait): uplink 145.920 MHz with a 67.0 Hz tone, downlink 436.950 MHz. It is only switched on during announced activation days. The same 436.950 MHz downlink also carries SSTV events and 9k6 telemetry (see RS95S SSTV in the SSTV group).",
+      "mode": "FM voice repeater (also SSTV events and 9k6 telemetry on the same downlink)",
+      "active": "Scheduled activation days only"
+    },
+    {
+      "key": "AO-123",
+      "name": "AO-123 (ASRTU-1)",
+      "group": "FM Voice",
+      "downlink_mhz": 435.4,
+      "uplink_mhz": 145.85,
+      "norad_ids": [
+        61781
+      ],
+      "search_names": [
+        "AO-123",
+        "ASRTU-1"
+      ],
+      "pl_tone": "67.0 Hz",
+      "on_by_default": true,
+      "note": "FM repeater: uplink 145.850 MHz with a 67.0 Hz tone, downlink 435.400 MHz. The same CubeSat also sends SSDV pictures on 436.210 MHz (see AO-123 SSDV in the SSTV group).",
+      "mode": "FM voice repeater (also SSDV pictures on 436.210 MHz)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "HADES-L",
+      "name": "SO-132 (HADES-L)",
+      "group": "FM Voice",
+      "downlink_mhz": 436.665,
+      "uplink_mhz": 29.472,
+      "norad_ids": [],
+      "search_names": [
+        "HADES-L",
+        "SO-132"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": null,
+      "mode": "FM repeater: 10 m uplink (29.472 MHz) to UHF downlink",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "UNNE-1B",
+      "name": "SO-131 (UNNE-1B)",
+      "group": "FM Voice",
+      "downlink_mhz": 436.888,
+      "uplink_mhz": 145.925,
+      "norad_ids": [
+        101101,
+        98205
+      ],
+      "search_names": [
+        "UNNE-1B",
+        "SO-131",
+        "HADES-E2"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": null,
+      "mode": "FM voice repeater (analog pass-through); packet/FSK mode also exists",
+      "active": "FM repeater on most days. Wednesdays are digital: 1st fast digital, 2nd slow digital, 3rd digital voice, 4th all modes with SSDV/SSTV priority"
+    },
+    {
+      "key": "SONATE-2",
+      "name": "SONATE-2",
+      "group": "SSTV",
+      "downlink_mhz": 145.88,
+      "uplink_mhz": null,
+      "norad_ids": [
+        59112
+      ],
+      "search_names": [
+        "SONATE-2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "German 6U CubeSat (DP0SNX) with onboard cameras. Sends SSTV pictures in Martin M1 on 145.880 MHz on a schedule. It also runs an APRS digipeater on 145.825 MHz (see SONATE-2 APRS in the APRS group). Check SatNOGS for the current schedule.",
+      "mode": "SSTV pictures in Martin M1 (also has an APRS digipeater, see SONATE-2-APRS)",
+      "active": "Scheduled SSTV transmissions; check SatNOGS or AMSAT for the schedule"
+    },
+    {
+      "key": "UMKA-1",
+      "name": "RS40S (UMKA-1)",
+      "group": "SSTV",
+      "downlink_mhz": 437.625,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57172
+      ],
+      "search_names": [
+        "UMKA-1",
+        "RS40S"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": "Russian educational CubeSat with a small space telescope. SSTV in Robot36 on 437.625 MHz. It regularly hosts themed SSTV events and sends eQSL cards for decoded images. Active only during events, so check the Libre Space forum or ARISS-RU for dates.",
+      "mode": "SSTV pictures in Robot36",
+      "active": "Scheduled themed events; check the Libre Space forum for dates"
+    },
+    {
+      "key": "VIZARD-METEO",
+      "name": "RS38S (VIZARD-METEO)",
+      "group": "SSTV",
+      "downlink_mhz": 437.825,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57189
+      ],
+      "search_names": [
+        "VIZARD-METEO",
+        "RS38S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Weather and Arctic monitoring CubeSat. SSTV in Robot36 on 437.825 MHz, sent in special broadcasts (for example ARISS-RU events). Its frequency is not IARU coordinated and the schedule is limited, so check the Libre Space forum for dates.",
+      "mode": "SSTV pictures in Robot36",
+      "active": "Special broadcasts only, limited schedule (not IARU coordinated)"
+    },
+    {
+      "key": "UTMN-2",
+      "name": "RS27S (UTMN-2)",
+      "group": "SSTV",
+      "downlink_mhz": 436.125,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57203
+      ],
+      "search_names": [
+        "UTMN-2",
+        "RS27S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Tyumen State University CubeSat. Scheduled SSTV in Robot36 on 436.125 MHz, plus telemetry. Check SatNOGS or the Libre Space forum for the schedule.",
+      "mode": "SSTV pictures in Robot36, plus telemetry",
+      "active": "Scheduled; check SatNOGS or the Libre Space forum"
+    },
+    {
+      "key": "MONITOR-3",
+      "name": "RS58S (MONITOR-3)",
+      "group": "SSTV",
+      "downlink_mhz": 435.29,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57180
+      ],
+      "search_names": [
+        "MONITOR-3",
+        "RS58S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "One of two Russian space weather CubeSats. SSTV in Robot36 on 435.290 MHz, sent periodically during special events. Check the Libre Space forum for dates.",
+      "mode": "SSTV pictures in Robot36",
+      "active": "Periodic, during special events"
+    },
+    {
+      "key": "MONITOR-4",
+      "name": "RS57S (MONITOR-4)",
+      "group": "SSTV",
+      "downlink_mhz": 436.08,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57182
+      ],
+      "search_names": [
+        "MONITOR-4",
+        "RS57S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "One of two Russian space weather CubeSats. SSTV in Robot36 on 436.080 MHz, sent periodically during special events. Check the Libre Space forum for dates.",
+      "mode": "SSTV pictures in Robot36",
+      "active": "Periodic, during special events"
+    },
+    {
+      "key": "LUCA",
+      "name": "Luca (RS90S, LUCA-1)",
+      "group": "SSTV",
+      "downlink_mhz": 437.18,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67287
+      ],
+      "search_names": [
+        "LUCA",
+        "LUCA-1",
+        "LUČA-1",
+        "RS90S"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": "Launched Dec 28, 2025. GMSK USP (2k4, 4k8, 9k6) with SSTV/SSDV pictures, receive only.",
+      "mode": "SSTV/SSDV pictures, plus GMSK data (2k4, 4k8, 9k6); receive only",
+      "active": "Scheduled image passes; check SatNOGS"
+    },
+    {
+      "key": "JAMX01",
+      "name": "JAMX01",
+      "group": "SSTV",
+      "downlink_mhz": 435.5,
+      "uplink_mhz": null,
+      "norad_ids": [
+        98248
+      ],
+      "search_names": [
+        "JAMX01",
+        "JAMX-01",
+        "JAMX 01"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV picture downlink (SSDV A) on 435.500 MHz, which also carries the FM voice repeater downlink. A second downlink, BPSK 9600 baud with SSDV (SSDV B), is on 435.075 MHz. Its NORAD number (98248) is a temporary one, so orbit data may not load until PE0SAT or CelesTrak lists it. Check SatNOGS for current status.",
+      "mode": "SSDV pictures (digital) and an FM voice repeater",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "HC1PX",
+      "name": "HC1PX (GALAPAGOS-UTE-SWSU)",
+      "group": "SSTV",
+      "downlink_mhz": 437.05,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67279
+      ],
+      "search_names": [
+        "GALAPAGOS-UTE-SWSU",
+        "HC1PX",
+        "UTE-GALAPAGOS"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSTV Robot36 pictures on 437.050 MHz, receive only. It also sends 2k4 FSK telemetry on 435.750 MHz. SatNOGS says its frequencies are not IARU coordinated. Check SatNOGS for current status.",
+      "mode": "SSTV pictures in Robot36, plus 2k4 FSK telemetry",
+      "active": "Scheduled; check SatNOGS"
+    },
+    {
+      "key": "RS18S",
+      "name": "RS18S (SAKHACUBE-CHOLBON)",
+      "group": "SSTV",
+      "downlink_mhz": 437.35,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67290
+      ],
+      "search_names": [
+        "SAKHACUBE-CHOLBON",
+        "RS18S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSTV Robot36 pictures and GMSK 2k4/9k6 data on 437.350 MHz, receive only. SSTV is sent in scheduled events (see the Libre Space Community forum).",
+      "mode": "SSTV pictures in Robot36, plus GMSK 2k4/9k6 data",
+      "active": "Scheduled events; see the Libre Space forum"
+    },
+    {
+      "key": "RS83S",
+      "name": "RS83S (LOBACHEVSKY)",
+      "group": "SSTV",
+      "downlink_mhz": 436.32,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "LOBACHEVSKY",
+        "RS83S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures on 436.320 MHz. SatNOGS also lists a U/V FM repeater (down 145.910, up 435.500). Its NORAD number is listed differently by different sites, so it is found by name. Check the SSTV frequency on SatNOGS.",
+      "mode": "SSDV pictures (digital); SatNOGS also lists an FM repeater",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "MARINA",
+      "name": "Marina (OM9MAR)",
+      "group": "SSTV",
+      "downlink_mhz": 436.68,
+      "uplink_mhz": null,
+      "norad_ids": [
+        69920
+      ],
+      "search_names": [
+        "MARINA",
+        "OM9MAR"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Slovak satellite launched Jul 2026. SSDV Earth pictures on 436.680 MHz; 9k6 packet on 145.925 MHz. Check SatNOGS for which transmitter is on.",
+      "mode": "SSDV pictures (digital) and a 9k6 packet digipeater",
+      "active": "Unknown, check https://status.amsat.org; check SatNOGS for which transmitter is on"
+    },
+    {
+      "key": "RS49S",
+      "name": "RS49S (NANOZOND-1)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57190
+      ],
+      "search_names": [
+        "NANOZOND-1",
+        "NANOZOND 1",
+        "RS49S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Re-entered the atmosphere on Apr 20, 2026. It no longer transmits (it used 437.000 MHz).",
+      "mode": "None (re-entered)",
+      "active": "No, it re-entered the atmosphere"
+    },
+    {
+      "key": "RS51S",
+      "name": "RS51S (RTU MIREA-1)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": 436.2,
+      "uplink_mhz": null,
+      "norad_ids": [
+        61785
+      ],
+      "search_names": [
+        "RTU MIREA 1",
+        "RTU MIREA1",
+        "RTU MIREA-1",
+        "RS51S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Re-entered the atmosphere on Dec 1 to 2, 2026. It no longer transmits (it used 436.200 MHz).",
+      "mode": "None (re-entered)",
+      "active": "No, it re-entered the atmosphere on Dec 1 to 2, 2026"
+    },
+    {
+      "key": "RS74S",
+      "name": "RS74S (ArcticSat-1)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        61762
+      ],
+      "search_names": [
+        "ARCTICSAT-1",
+        "ARCTICSAT 1",
+        "RS74S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Re-entered the atmosphere in June 2026. It no longer transmits (it used 435.890 MHz).",
+      "mode": "None (re-entered)",
+      "active": "No, it re-entered the atmosphere"
+    },
+    {
+      "key": "RS59S",
+      "name": "RS59S (Horizon)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        61757
+      ],
+      "search_names": [
+        "HORIZON",
+        "RS59S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Re-entered the atmosphere on May 16, 2026. It no longer transmits (it used 435.431 MHz).",
+      "mode": "None (re-entered)",
+      "active": "No, it re-entered the atmosphere"
+    },
+    {
+      "key": "RS61S",
+      "name": "RS61S (239Alferov)",
+      "group": "SSTV",
+      "downlink_mhz": 436.27,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "239ALFEROV",
+        "ALFEROV",
+        "RS61S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures, 9k6 GFSK (Geoscan format). Receive only. Listed on the AMSAT image satellites page. Found by name, so it may show no passes until the orbit feeds list it.",
+      "mode": "SSDV pictures, 9k6 GFSK (Geoscan format); receive only",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "RS66S",
+      "name": "RS66S (HyperView-1G)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        61772
+      ],
+      "search_names": [
+        "HYPERVIEW-1G",
+        "HYPERVIEW 1G",
+        "RS66S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Re-entered the atmosphere in 2026. It no longer transmits (it used 436.540 MHz).",
+      "mode": "None (re-entered)",
+      "active": "No, it re-entered the atmosphere"
+    },
+    {
+      "key": "RS92S2",
+      "name": "RS92S2 (Geoscan-2)",
+      "group": "SSTV",
+      "downlink_mhz": 436.16,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "GEOSCAN-2",
+        "GEOSCAN 2",
+        "RS92S2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures, 9k6 GFSK (Geoscan format). Receive only. Listed on the AMSAT image satellites page. Found by name, so it may show no passes until the orbit feeds list it.",
+      "mode": "SSDV pictures, 9k6 GFSK (Geoscan format); receive only",
+      "active": "Scheduled events; has an active QSL program"
+    },
+    {
+      "key": "RS92S4",
+      "name": "RS92S4 (Geoscan-4)",
+      "group": "SSTV",
+      "downlink_mhz": 435.335,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "GEOSCAN-4",
+        "GEOSCAN 4",
+        "RS92S4"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures, 9k6 GFSK (Geoscan format). Receive only. Listed on the AMSAT image satellites page. Found by name, so it may show no passes until the orbit feeds list it.",
+      "mode": "SSDV pictures, 9k6 GFSK (Geoscan format); receive only",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "RS92S5",
+      "name": "RS92S5 (Geoscan-5)",
+      "group": "SSTV",
+      "downlink_mhz": 436.66,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "GEOSCAN-5",
+        "GEOSCAN 5",
+        "RS92S5"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures, 9k6 GFSK (Geoscan format). Receive only. Listed on the AMSAT image satellites page. Found by name, so it may show no passes until the orbit feeds list it.",
+      "mode": "SSDV pictures, 9k6 GFSK (Geoscan format); receive only",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "BY70-4",
+      "name": "BY70-4",
+      "group": "SSTV",
+      "downlink_mhz": 437.443,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "BY70-4",
+        "BY70 4"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV pictures, 9k6 BPSK. Receive only. Listed on the AMSAT image satellites page. Found by name, so it may show no passes until the orbit feeds list it.",
+      "mode": "SSDV pictures, 9k6 BPSK; receive only",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "ISS-SSTV",
+      "name": "ISS SSTV",
+      "group": "SSTV",
+      "downlink_mhz": 437.55,
+      "uplink_mhz": null,
+      "norad_ids": [
+        25544
+      ],
+      "search_names": [
+        "ISS (ZARYA)"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSTV pictures from the ISS during scheduled ARISS events, a few times a year (Robot36, 36 seconds on, 2 minutes off). Recent events (Series 32 to 35, May to Nov 2026) used 437.550 MHz, so expect Doppler shift. This is not the APRS frequency (437.825 MHz). Nothing is sent the rest of the time, so check ariss.org for the event dates.",
+      "mode": "SSTV pictures (Robot36 or PD120) from the ISS",
+      "active": "Scheduled ARISS events a few times a year; nothing the rest of the time"
+    },
+    {
+      "key": "IO-86-SSTV",
+      "name": "IO-86 SSTV",
+      "group": "SSTV",
+      "downlink_mhz": 435.88,
+      "uplink_mhz": null,
+      "norad_ids": [
+        40931
+      ],
+      "search_names": [
+        "IO-86",
+        "LAPAN-ORARI"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Indonesian satellite (LAPAN-A2). SSTV in PD50 on 435.880 MHz (and 145.880 MHz), sent on special schedules. Its orbit stays near the equator, so it is only seen within about 30 degrees of it and never from Michigan.",
+      "mode": "SSTV pictures in PD50",
+      "active": "Special schedules only; seen only near the equator"
+    },
+    {
+      "key": "RS95S-SSTV",
+      "name": "RS95S SSTV (QMR-KWT-2)",
+      "group": "SSTV",
+      "downlink_mhz": 436.95,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67291
+      ],
+      "search_names": [
+        "RS95S",
+        "QMR-KWT-2",
+        "QMR-KWT 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Kuwaiti student CubeSat. SSTV in Robot36 on 436.950 MHz, sent only in announced events (for example Kuwait National Day, Feb 25) lasting from one to a few days. The same 436.950 MHz also carries the FM repeater and telemetry. Check the Libre Space forum for the next event.",
+      "mode": "SSTV pictures in Robot36",
+      "active": "Announced events only (one to a few days each)"
+    },
+    {
+      "key": "AO-123-SSDV",
+      "name": "AO-123 SSDV (ASRTU-1)",
+      "group": "SSTV",
+      "downlink_mhz": 436.21,
+      "uplink_mhz": null,
+      "norad_ids": [
+        61781
+      ],
+      "search_names": [
+        "AO-123",
+        "ASRTU-1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Sino-Russian student 12U CubeSat. Digital SSDV photos on 436.210 MHz (9k6 BPSK). Needs an SDR and SSDV software such as gr-satellites. The same CubeSat also has an FM repeater (see AO-123 in the FM group). Check SatNOGS for current activity.",
+      "mode": "SSDV pictures (digital), 9k6 BPSK; needs an SDR and software",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "AO-7",
+      "name": "AO-7 (B)",
+      "group": "Linear/SSB",
+      "downlink_mhz": 145.95,
+      "uplink_mhz": 432.15,
+      "norad_ids": [
+        7530
+      ],
+      "search_names": [
+        "AO-07",
+        "AO-7"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": null,
+      "mode": "Linear transponder (SSB/CW), alternates between mode A and mode B",
+      "active": "Scheduled: the mode changes on a timer; check AMSAT for the current mode"
+    },
+    {
+      "key": "FO-29",
+      "name": "FO-29",
+      "group": "Linear/SSB",
+      "downlink_mhz": 435.85,
+      "uplink_mhz": 145.95,
+      "norad_ids": [
+        24278
+      ],
+      "search_names": [
+        "FO-29"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "JARL's analysis puts the next full-sunlight period from mid-December 2026, so the transponder may be easier to work then.",
+      "mode": "Linear transponder (SSB/CW)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "RS-44",
+      "name": "RS-44",
+      "group": "Linear/SSB",
+      "downlink_mhz": 145.965,
+      "uplink_mhz": 435.64,
+      "norad_ids": [
+        44909
+      ],
+      "search_names": [
+        "RS-44",
+        "DOSAAF"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": null,
+      "mode": "Linear transponder (SSB/CW)",
+      "active": "Normally on all the time; verify at status.amsat.org"
+    },
+    {
+      "key": "JO-97",
+      "name": "JO-97",
+      "group": "Linear/SSB",
+      "downlink_mhz": 145.865,
+      "uplink_mhz": 435.11,
+      "norad_ids": [
+        43803
+      ],
+      "search_names": [
+        "JO-97",
+        "JY1SAT"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": null,
+      "mode": "Linear transponder (SSB/CW)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "TO-108",
+      "name": "TO-108 (CAS-6)",
+      "group": "Linear/SSB",
+      "downlink_mhz": 145.925,
+      "uplink_mhz": 435.28,
+      "norad_ids": [
+        44881
+      ],
+      "search_names": [
+        "CAS-6",
+        "TO-108"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Inverting linear transponder (U/v): uplink LSB 435.270 to 435.290 MHz, downlink USB 145.915 to 145.935 MHz, CW beacon 145.910 MHz. The transponder works intermittently, about 2 seconds on and 5 seconds off.",
+      "mode": "Inverting linear transponder (SSB/CW) with a CW beacon",
+      "active": "Intermittent: about 2 seconds on and 5 seconds off"
+    },
+    {
+      "key": "MO-122",
+      "name": "MO-122 (MESAT1)",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": 435.825,
+      "uplink_mhz": 145.925,
+      "norad_ids": [],
+      "search_names": [
+        "MESAT1",
+        "MESAT-1",
+        "MO-122"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "End of mission: silent since Aug 25, 2025, and AMSAT stopped publishing predictions in March 2026. It decayed (re-entered) on Nov 30, 2026. It used a linear transponder with a 435.800 MHz beacon.",
+      "mode": "None (end of mission)",
+      "active": "No, it went silent on Aug 25, 2025, AMSAT declared end of mission in March 2026, and it decayed on Nov 30, 2026"
+    },
+    {
+      "key": "KNACKSAT-2",
+      "name": "KNACKSAT-2",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [],
+      "search_names": [
+        "KNACKSAT-2",
+        "KNACKSAT 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 FSK APRS digipeater on 145.825 MHz (same frequency up and down). It is not switched on all the time. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "APRS digipeater, 9k6 FSK",
+      "active": "Not switched on all the time"
+    },
+    {
+      "key": "NO-44",
+      "name": "NO-44 (PCSAT-1)",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [
+        26931
+      ],
+      "search_names": [
+        "NO-44",
+        "PCSAT-1",
+        "PCSAT"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down). Use the path W3ADO-1 or PCSAT-1. It has no battery, so it only works on sunlit passes and is sporadically active.",
+      "mode": "APRS digipeater, 1200 baud AFSK",
+      "active": "Sporadic; no battery, so only on sunlit passes"
+    },
+    {
+      "key": "ISS-APRS",
+      "name": "ISS APRS",
+      "group": "APRS",
+      "downlink_mhz": 437.825,
+      "uplink_mhz": 437.825,
+      "norad_ids": [
+        25544
+      ],
+      "search_names": [
+        "ISS (ZARYA)"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "1200 baud AFSK APRS digipeater, path RS0ISS, NA1SS or ARISS. As of Dec 2026 ARISS has the packet radio set for UHF APRS on 437.825 MHz (same frequency up and down, so expect Doppler shift). Check ariss.org for the current band.",
+      "mode": "APRS digipeater, 1200 baud AFSK (path RS0ISS, NA1SS or ARISS)",
+      "active": "Works while the voice repeater is not transmitting; check ariss.org for the band"
+    },
+    {
+      "key": "SONATE-2-APRS",
+      "name": "SONATE-2 APRS (DP0SNX)",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [
+        59112
+      ],
+      "search_names": [
+        "SONATE-2"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": "German 6U CubeSat. 1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down), callsign DP0SNX. It also sends SSTV pictures on 145.880 MHz on a schedule (see SONATE-2 in the SSTV group).",
+      "mode": "APRS digipeater, 1200 baud AFSK (DP0SNX)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "IO-86-APRS",
+      "name": "IO-86 APRS",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [
+        40931
+      ],
+      "search_names": [
+        "IO-86",
+        "LAPAN-ORARI"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Indonesian satellite (LAPAN-A2). 1200 baud AFSK APRS digipeater on 145.825 MHz, path YB0X or ARISS. Its orbit stays near the equator, so it is only seen within about 30 degrees of it and never from Michigan. Its orbit data comes from volunteers, so it can be missing.",
+      "mode": "APRS digipeater, 1200 baud AFSK",
+      "active": "Unknown, check https://status.amsat.org. Only seen near the equator"
+    },
+    {
+      "key": "LILIUM-4",
+      "name": "Lilium-4 (BN0YCA)",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [
+        98391
+      ],
+      "search_names": [
+        "LILIUM-4",
+        "LILIUM 4",
+        "BN0YCA"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Taiwan 6U CubeSat, launched Mar 30, 2026. 1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down), built to work like the ISS digipeater. It also digipeats on 437.850 MHz when it is not sending telemetry. The number it uses here is a temporary one, so it may show No Keps Found until the official number is listed.",
+      "mode": "APRS digipeater, 1200 baud AFSK (also 437.850 MHz)",
+      "active": "Digipeater runs when telemetry is not being sent"
+    },
+    {
+      "key": "PARUS-6U1",
+      "name": "PARUS-6U1 (PARUS-T3)",
+      "group": "APRS",
+      "downlink_mhz": 145.825,
+      "uplink_mhz": 145.825,
+      "norad_ids": [
+        68456
+      ],
+      "search_names": [
+        "PARUS-6U1",
+        "PARUS-T3"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Taipei Tech student 6U CubeSat, launched Mar 30, 2026. 1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down). It also sends 9k6 GMSK telemetry on 437.195 MHz. SatNOGS shows it is heard rarely, so it may be quiet.",
+      "mode": "APRS digipeater, 1200 baud AFSK, plus 9k6 GMSK telemetry",
+      "active": "Rarely heard per SatNOGS; may be quiet"
+    },
+    {
+      "key": "AO-73",
+      "name": "AO-73 (FUNcube-1)",
+      "group": "Data",
+      "downlink_mhz": 145.935,
+      "uplink_mhz": null,
+      "norad_ids": [
+        39444
+      ],
+      "search_names": [
+        "AO-73",
+        "FUNCUBE-1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": null,
+      "mode": "FUNcube-1 telemetry beacon and educational transponder",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "SO-127",
+      "name": "SO-127 (HADES-SA, SpinnyONE)",
+      "group": "Data",
+      "downlink_mhz": 436.875,
+      "uplink_mhz": 145.875,
+      "norad_ids": [],
+      "search_names": [
+        "HADES-SA",
+        "SPINNYONE",
+        "SO-127"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "PocketQube digital satellite: FSK 200 to 1600 bps with text messages, CODEC2 voice and SSDV pictures. Uplink 145.875 MHz, downlink 436.875 MHz. Its NORAD number is not listed here, so it is found by name.",
+      "mode": "Digital: FSK 200 to 1600 bps with text messages, CODEC2 voice and SSDV pictures",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "AO-129",
+      "name": "AO-129 (Erminaz-2U)",
+      "group": "Data",
+      "downlink_mhz": 435.9,
+      "uplink_mhz": null,
+      "norad_ids": [
+        101098
+      ],
+      "search_names": [
+        "ERMINAZ-2U",
+        "ERMINAZ 2U",
+        "AO-129"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 GMSK digital downlink on 435.900 MHz. Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them.",
+      "mode": "Digipeater, 9k6 FSK with CCSDS framing (not AX.25, so ordinary packet equipment will not decode it)",
+      "active": "Digipeater switched on Nov 30, 2026 per AMSAT; check status.amsat.org"
+    },
+    {
+      "key": "AO-130",
+      "name": "AO-130 (Erminaz-2V)",
+      "group": "Data",
+      "downlink_mhz": 145.92,
+      "uplink_mhz": 145.92,
+      "norad_ids": [
+        101095
+      ],
+      "search_names": [
+        "ERMINAZ-2V",
+        "ERMINAZ 2V",
+        "AO-130"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Reported simplex on 145.920 MHz (same frequency up and down, so expect Doppler shift), 9600 baud FSK/GMSK digital. Needs a 9600 baud data port, or an SDR with GNU Radio / gr-satellites, and tight Doppler tracking. Confirm on the AMSAT-DL ERMINAZ project page and status.amsat.org.",
+      "mode": "Digital 9600 baud FSK/GMSK on 145.920 MHz, simplex (not 1200 baud APRS)",
+      "active": "Unknown, check status.amsat.org and the AMSAT-DL ERMINAZ page"
+    },
+    {
+      "key": "CROCUBE",
+      "name": "CroCube",
+      "group": "Data",
+      "downlink_mhz": 436.775,
+      "uplink_mhz": null,
+      "norad_ids": [
+        62394
+      ],
+      "search_names": [
+        "CROCUBE"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": "9k6 GFSK/G3RUH digipeater on 436.775 MHz (via 9A0CC). Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "Digipeater, 9k6 GFSK/G3RUH",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "FORESAIL-1P",
+      "name": "Foresail-1p",
+      "group": "Data",
+      "downlink_mhz": 437.125,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "FORESAIL-1P",
+        "FORESAIL 1P"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 GMSK Skylink digipeater on 437.125 MHz. Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "Digipeater, 9k6 GMSK Skylink",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "GRBBETA",
+      "name": "GRBBeta",
+      "group": "Data",
+      "downlink_mhz": 436.785,
+      "uplink_mhz": 145.935,
+      "norad_ids": [],
+      "search_names": [
+        "GRBBETA",
+        "GRBBETA"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 GFSK/G3RUH digipeater (via HA2GRB). Uplink 145.935 MHz, downlink 436.785 MHz. Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "Digipeater, 9k6 GFSK/G3RUH",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "KOSTKA",
+      "name": "KOSTKA",
+      "group": "Data",
+      "downlink_mhz": 436.87,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "KOSTKA"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 GFSK/G3RUH digipeater on 436.870 MHz (via OK0KST). Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "Digipeater, 9k6 GFSK/G3RUH",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "LASARSAT",
+      "name": "LASARsat",
+      "group": "Data",
+      "downlink_mhz": 436.925,
+      "uplink_mhz": null,
+      "norad_ids": [],
+      "search_names": [
+        "LASARSAT"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "9k6 GFSK/G3RUH digipeater on 436.925 MHz (via OK0LSR). Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "mode": "Digipeater, 9k6 GFSK/G3RUH",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "ISS-HAMTV",
+      "name": "ISS HamTV (DVB-S video)",
+      "group": "Data",
+      "downlink_mhz": 2395.0,
+      "uplink_mhz": null,
+      "norad_ids": [
+        25544
+      ],
+      "search_names": [
+        "ISS (ZARYA)"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "ISS amateur TV downlink on 2.395 GHz in DVB-S format. It needs a DVB-S receiver or an SDR with a 2.4 GHz dish or helix antenna. Switched on only at times, and it was off until Dec 10 on the ARISS frequency chart, so check ariss.org for the current status.",
+      "mode": "Amateur TV video, DVB-S format on 2.395 GHz",
+      "active": "Test signal only as of Dec 18, 2026; switched on and off around ARISS contacts"
+    },
+    {
+      "key": "MARINA-DIGI",
+      "name": "Marina digipeater (OM9MAR)",
+      "group": "Data",
+      "downlink_mhz": 145.925,
+      "uplink_mhz": null,
+      "norad_ids": [
+        69920
+      ],
+      "search_names": [
+        "MARINA",
+        "OM9MAR"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Slovak satellite launched Jul 2026. 9k6 packet digipeater on 145.925 MHz, listed on the AMSAT digipeater page. Needs a TNC or software decoder. It also sends SSDV pictures on 436.680 MHz (see Marina in the SSTV group). Check SatNOGS for which transmitter is on.",
+      "mode": "Packet digipeater, 9k6",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "ARICA-2",
+      "name": "ARICA-2 (JS1YSD)",
+      "group": "Data",
+      "downlink_mhz": 436.83,
+      "uplink_mhz": 436.83,
+      "norad_ids": [
+        68796,
+        98329
+      ],
+      "search_names": [
+        "ARICA-2",
+        "ARICA 2",
+        "JS1YSD"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Japanese 2U CubeSat (Aoyama Gakuin University), launched Apr 23, 2026. Each image is 325 packets of 100 bytes, sent in blocks of 25 when requested. Do not transmit while the CW beacon (every 25 seconds) is on. Open the pass page and tap Read all for the full instructions and links.",
+      "mode": "Image requests and message exchange, 4800 baud GMSK on 436.830 MHz (same frequency up and down), plus a 20 baud CW beacon. Not a listen-only SSTV satellite: you command it to send a picture, so you need a transmit-capable station.",
+      "active": "Amateur Mission periods only. In December 2026, image requests on Saturdays and Sundays. No uplink on weekdays or during the university's control passes (normally 1600-1900 UTC).",
+      "details": "ARICA-2 isn't SSTV or a broadcast. It's an on-demand image mode: you send it a command, and it replies with a picture from its onboard sensors.\n\n• How it works: Each image is 325 packets of 100 bytes. The satellite sends them in blocks of 25 when you ask. Your station transmits the request on 436.830 MHz, then receives 4800 baud GMSK on the same frequency.\n\n• Rebuilding the picture: One pass won't get all of it. You submit what you decoded through the project's report form, and the team combines it with other stations' data to rebuild each image. A report earns an e-QSL card.\n\n• Transmit rules: Don't transmit while its CW beacon, sent every 25 seconds, is on the air. No uplink on weekdays, outside the passes the team announces, or during the university's control passes, normally 1600-1900 UTC (11 AM to 2 PM ET).\n\n• What you need: A licensed station that can transmit on 436.830 MHz and decode GMSK, plus the ARICA-2_ImageList program from JAMSAT. Receive-only listening won't give you images.\n\nInstructions: https://sakamotolab.phys.aoyama.ac.jp/research/current_space/ARICA-2_en/amateur\n\nImage decoder program from JAMSAT: https://www.jamsat.or.jp/?page_id=2777\n\nWalk-through by Daniel DL7NDR: https://community.libre.space/t/15718\n\nSource: AMSAT ANS-340 (Dec 6, 2026). Written from AMSAT's summary; the project pages themselves were not read, so check them before transmitting."
+    },
+    {
+      "key": "INCA-2",
+      "name": "INCA-2",
+      "group": "Data",
+      "downlink_mhz": 437.125,
+      "uplink_mhz": 145.9,
+      "norad_ids": [
+        98333
+      ],
+      "search_names": [
+        "INCA-2",
+        "INCA 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": true,
+      "note": "New Mexico State University 3U CubeSat. 9k6 GMSK V/U digipeater: uplink 145.900 MHz, downlink 437.125 MHz. It digipeats when it is more than 2,600 km from their ground station. SatNOGS shows it as not launched yet, so it will say No Keps Found until it is in orbit.",
+      "mode": "Digipeater, 9k6 GMSK (V/U)",
+      "active": "Digipeater only when it is more than 2,600 km from its ground station; not launched yet"
+    },
+    {
+      "key": "TEVEL2-1",
+      "name": "TEVEL2-1",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-1",
+        "TEVEL 2-1",
+        "TEVEL-2-1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-2",
+      "name": "TEVEL2-2",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [
+        63219
+      ],
+      "search_names": [
+        "TEVEL2-2",
+        "TEVEL 2-2",
+        "TEVEL-2-2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-3",
+      "name": "TEVEL2-3",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-3",
+        "TEVEL 2-3",
+        "TEVEL-2-3"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-4",
+      "name": "TEVEL2-4",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-4",
+        "TEVEL 2-4",
+        "TEVEL-2-4"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-5",
+      "name": "TEVEL2-5",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-5",
+        "TEVEL 2-5",
+        "TEVEL-2-5"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-6",
+      "name": "TEVEL2-6",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-6",
+        "TEVEL 2-6",
+        "TEVEL-2-6"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-7",
+      "name": "TEVEL2-7",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-7",
+        "TEVEL 2-7",
+        "TEVEL-2-7"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-8",
+      "name": "TEVEL2-8",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [],
+      "search_names": [
+        "TEVEL2-8",
+        "TEVEL 2-8",
+        "TEVEL-2-8"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "TEVEL2-9",
+      "name": "TEVEL2-9",
+      "group": "TEVEL2 Group",
+      "downlink_mhz": 436.4,
+      "uplink_mhz": 145.97,
+      "norad_ids": [
+        63237
+      ],
+      "search_names": [
+        "TEVEL2-9",
+        "TEVEL 2-9",
+        "TEVEL-2-9"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "FM transponder (V/U). Only one of the nine is switched on at a time where their footprints overlap.",
+      "mode": "FM transponder (V/U)",
+      "active": "Only one of the nine is switched on at a time where their footprints overlap"
+    },
+    {
+      "key": "METEOR-M2-3",
+      "name": "METEOR-M2 3",
+      "group": "Weather (receive only)",
+      "downlink_mhz": 137.9,
+      "uplink_mhz": null,
+      "norad_ids": [
+        57166
+      ],
+      "search_names": [
+        "METEOR-M2 3",
+        "METEOR-M2-3"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Weather pictures (LRPT), receive only. It switches between 137.100 and 137.900 MHz, so check which is on.",
+      "mode": "Weather pictures (LRPT); receive only",
+      "active": "Normally always transmitting; switches between 137.100 and 137.900 MHz"
+    },
+    {
+      "key": "METEOR-M2-4",
+      "name": "METEOR-M2 4",
+      "group": "Weather (receive only)",
+      "downlink_mhz": 137.9,
+      "uplink_mhz": null,
+      "norad_ids": [
+        59051
+      ],
+      "search_names": [
+        "METEOR-M2 4",
+        "METEOR-M2-4"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Weather pictures (LRPT), receive only. It switches between 137.100 and 137.900 MHz, so check which is on.",
+      "mode": "Weather pictures (LRPT); receive only",
+      "active": "Normally always transmitting; switches between 137.100 and 137.900 MHz"
+    },
+    {
+      "key": "NOAA-15",
+      "name": "NOAA 15",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        25338
+      ],
+      "search_names": [
+        "NOAA 15",
+        "NOAA-15"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Decommissioned Aug 19, 2025. It no longer transmits (it used 137.620 MHz).",
+      "mode": "None (decommissioned)",
+      "active": "No, decommissioned Aug 19, 2025"
+    },
+    {
+      "key": "NOAA-18",
+      "name": "NOAA 18",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        28654
+      ],
+      "search_names": [
+        "NOAA 18",
+        "NOAA-18"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Decommissioned Jun 6, 2025. It no longer transmits (it used 137.9125 MHz).",
+      "mode": "None (decommissioned)",
+      "active": "No, decommissioned Jun 6, 2025"
+    },
+    {
+      "key": "NOAA-19",
+      "name": "NOAA 19",
+      "group": "Decommissioned (no signal)",
+      "downlink_mhz": null,
+      "uplink_mhz": null,
+      "norad_ids": [
+        33591
+      ],
+      "search_names": [
+        "NOAA 19",
+        "NOAA-19"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Decommissioned Aug 13, 2025. It no longer transmits (it used 137.100 MHz).",
+      "mode": "None (decommissioned)",
+      "active": "No, decommissioned Aug 13, 2025"
+    }
+  ],
+  "for_ai_readers": "This file is the master satellite list for the SatTrakR app (W8CPT). Read-only for you: do not edit or publish it. Each entry is ONE mode of a satellite; a satellite with several modes has one entry per mode with the same norad_ids, and only its main mode has on_by_default true. To check for new satellites, compare what you find (AMSAT status page, SatNOGS, Libre Space forum, ARISS, nanosats.eu) against key, name, search_names and norad_ids here. If something is not in this file, message Cpt Don (W8CPT) with its name, NORAD number, frequencies, modes, whether it is always on or on a schedule, a source link and how sure you are, and wait for him to say add it."
+}
