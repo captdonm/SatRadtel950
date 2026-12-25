@@ -1,0 +1,4 @@
+# Netlify: the page's data, fetched through this site so the browser allows it (no CORS needed)
+/data/satellites.json      https://sattrakr.netlify.app/satellites.json        200
+/data/tle                  https://sattrakr-server.onrender.com/api/tle        200
+/data/celestrak-amateur    https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle   200

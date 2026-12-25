@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SatRadtel950 Console · W8CPT</title>
+<style>
+  :root { --bg:#0a0a0a; --card:#151515; --line:#2a2a2a; --text:#f2f2f2; --dim:#9a9a9a; --green:#3ddc84;
+          --yellow:#ffd84a; --red:#ff6b6b; --blue:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:600 16px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:20px 20px 8px; max-width:980px; margin:auto; }
+  h1 { margin:0; font-size:28px; letter-spacing:.3px; }
+  h1 .sat { color:var(--green); } h1 .call { color:var(--yellow); font-size:18px; margin-left:8px; }
+  .sub { color:var(--dim); margin-top:4px; font-weight:500; }
+  main { max-width:980px; margin:auto; padding:8px 20px 40px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .card h2 { margin:0 0 10px; font-size:19px; display:flex; gap:10px; align-items:center; }
+  .num { background:var(--green); color:#000; border-radius:50%; width:26px; height:26px; display:inline-grid;
+         place-items:center; font-size:15px; flex:none; }
+  button { font:700 15px system-ui, "Segoe UI", sans-serif; border:0; border-radius:8px; padding:10px 16px;
+           background:var(--green); color:#000; cursor:pointer; }
+  button.ghost { background:#262626; color:var(--text); }
+  button:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .msg { margin-top:10px; font-weight:500; white-space:pre-wrap; }
+  .ok { color:var(--green); } .warn { color:var(--yellow); } .bad { color:var(--red); } .dim { color:var(--dim); font-weight:500; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-size:14px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; }
+  td.tp { font-weight:500; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
+  .tag { display:inline-block; padding:0 6px; border-radius:4px; font-size:12px; margin-left:4px; }
+  .sstv { background:#3b2b00; color:var(--yellow); } .aprs { background:#0f2a44; color:var(--blue); }
+  .rx { background:#262626; color:var(--dim); }
+  details { margin-top:10px; } summary { cursor:pointer; color:var(--dim); }
+  details li { font-weight:500; color:var(--dim); }
+  progress { width:100%; height:14px; margin-top:10px; accent-color:var(--green); }
+  .count { margin-left:auto; color:var(--yellow); }
+  input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); }
+  footer { color:var(--dim); text-align:center; font-weight:500; font-size:13px; padding-bottom:24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="sat">SatRadtel950</span> Console <span class="call">W8CPT</span></h1>
+  <div class="sub">Update the satellites on your Radtel RT-950 Pro from the SatTrakR satellite list and fresh keps.</div>
+</header>
+<main>
+  <section class="card">
+    <h2><span class="num">1</span> Satellites from SatTrakR</h2>
+    <div class="row">
+      <button class="ghost" id="pickDef">SatTrakR defaults</button>
+      <button class="ghost" id="pickAll">All the radio can work</button>
+      <button class="ghost" id="pickNone">None</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="msg dim" id="dataMsg">Getting the SatTrakR satellite list and keps…</div>
+    <table id="satTable" hidden>
+      <thead><tr><th></th><th>Satellite</th><th>Transponders</th><th>Keps</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <details id="leftOut" hidden><summary></summary><ul></ul></details>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">2</span> Connect the radio</h2>
+    <div class="dim">Plug in the programming cable, turn the radio on, then click Connect and pick its port
+      (usually "USB-SERIAL CH340").</div>
+    <div class="row" style="margin-top:10px">
+      <button id="connect">Connect</button>
+      <button class="ghost" id="disconnect" hidden>Disconnect</button>
+    </div>
+    <div class="msg" id="radioMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">3</span> Send to the radio</h2>
+    <div class="dim">Backs up the satellites now on the radio (a file is saved to your Downloads), replaces them with
+      the ones checked above, then reads them back to check.</div>
+    <div class="row" style="margin-top:10px">
+      <button id="send" disabled>Back up and send</button>
+      <button class="ghost" id="restore" disabled>Restore a backup…</button>
+      <input type="file" id="restoreFile" accept=".bin" hidden>
+    </div>
+    <progress id="prog" value="0" max="1" hidden></progress>
+    <div class="msg" id="sendMsg"></div>
+  </section>
+</main>
+<footer>Chrome or Edge on a computer · satellites: W8CPT-SatTrakR · keps: SatTrakR server, CelesTrak ·
+  firmware: Ferrite (ferritefw.dev), SatRadtel950 changes by W8CPT</footer>
+
+<script type="module">
+import * as S from "./sats.js";
+import { Link, serialPort } from "./link.js";
+
+// Same-site paths first (Netlify passes them on to the sources; see _redirects), then the sources themselves.
+const SOURCES = {
+  list: ["/data/satellites.json", "https://sattrakr.netlify.app/satellites.json"],
+  tle: [["/data/tle", "SatTrakR server"], ["https://sattrakr-server.onrender.com/api/tle", "SatTrakR server"],
+        ["/data/celestrak-amateur", "CelesTrak"]],
+};
+const $ = (id) => document.getElementById(id);
+let all = [], chosen = new Set(), link = null;
+
+async function getText(url, ms = 70000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal, cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.text();
+  } finally { clearTimeout(t); }
+}
+
+async function loadData() {
+  const msg = $("dataMsg");
+  let list = null;
+  for (const u of SOURCES.list) {
+    try { const d = JSON.parse(await getText(u, 20000)); if (Array.isArray(d.satellites)) { list = d; break; } } catch { /* next */ }
+  }
+  if (!list) { msg.className = "msg bad"; msg.textContent = "Couldn't get the SatTrakR satellite list. Check the internet and reload."; return; }
+  const tles = new Map(), used = [];
+  msg.textContent = "Getting keps (the SatTrakR server can take up to a minute to wake up)…";
+  for (const [u, name] of SOURCES.tle) {
+    if (name === "SatTrakR server" && used.some((x) => x.startsWith(name))) continue;
+    try {
+      const got = S.parseTles(await getText(u));
+      let added = 0;
+      for (const [n, t] of got) if (!tles.has(n)) { tles.set(n, t); added++; }
+      if (added) used.push(`${name} (${added})`);
+    } catch { /* next */ }
+  }
+  if (!tles.size) { msg.className = "msg bad"; msg.textContent = "Couldn't get any keps. Check the internet and reload."; return; }
+  const { sats, skipped } = S.candidates(list, tles);
+  all = sats;
+  chosen = new Set(S.defaultPick(all).map((s) => s.norad));
+  msg.className = "msg dim";
+  msg.textContent = `SatTrakR list updated ${list.updated ?? "?"} · keps from ${used.join(", ")}`;
+  const lo = $("leftOut");
+  lo.querySelector("summary").textContent = `${skipped.length} SatTrakR entries the RT-950 Pro can't work (tap to see why)`;
+  lo.querySelector("ul").innerHTML = skipped.map(([k, w]) => `<li>${esc(k)}: ${esc(w)}</li>`).join("");
+  lo.hidden = false;
+  draw();
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const mhz = (f) => (f / 100000).toFixed(3);
+
+function draw() {
+  const tb = $("satTable").querySelector("tbody");
+  tb.innerHTML = "";
+  for (const s of all) {
+    const tr = document.createElement("tr");
+    const tps = s.tps.map((t) => {
+      let x = `down ${mhz(t.down)}` + (t.up ? ` · up ${mhz(t.up)}` : "") + (t.tone ? ` · ${(t.tone / 10).toFixed(1)} Hz` : "")
+        + (t.arm ? ` · arm ${(t.arm / 10).toFixed(1)}` : "");
+      if (t.sstv) x += `<span class="tag sstv">SSTV</span>`;
+      else if (t.kind === S.APRS) x += `<span class="tag aprs">APRS</span>`;
+      else if (t.kind === S.BEACON) x += `<span class="tag rx">receive</span>`;
+      return `${x} <span class="dim">(${esc(t.key)})</span>`;
+    }).join("<br>");
+    const age = S.ageDays(s);
+    tr.innerHTML = `<td><input type="checkbox" ${chosen.has(s.norad) ? "checked" : ""}></td>
+      <td>${esc(s.name)}${s.def ? ' <span class="tag aprs">default</span>' : ""}<br><span class="dim">NORAD ${s.norad}</span></td>
+      <td class="tp">${tps}${s.notes.map((n) => `<br><span class="warn">${esc(n)}</span>`).join("")}</td>
+      <td class="${age > 7 ? "warn" : ""}">${age.toFixed(1)} days</td>`;
+    tr.querySelector("input").onchange = (e) => {
+      if (e.target.checked) chosen.add(s.norad); else chosen.delete(s.norad);
+      count();
+    };
+    tb.appendChild(tr);
+  }
+  $("satTable").hidden = false;
+  count();
+}
+
+function count() {
+  const n = chosen.size, el = $("count");
+  el.textContent = `${n} of ${S.SATS_MAX} chosen`;
+  el.className = "count " + (n > S.SATS_MAX ? "bad" : "");
+  $("send").disabled = !link || n === 0 || n > S.SATS_MAX;
+}
+
+$("pickDef").onclick = () => { chosen = new Set(S.defaultPick(all).map((s) => s.norad)); draw(); };
+$("pickAll").onclick = () => { chosen = new Set(S.defaultPick(all, true).map((s) => s.norad)); draw(); };
+$("pickNone").onclick = () => { chosen = new Set(); draw(); };
+
+async function showRadio() {
+  const held = await link.readMany(S.SAT, 0, S.SATS_MAX);
+  const names = held.map(([, r]) => S.peek(r).name);
+  const m = $("radioMsg");
+  m.className = "msg ok";
+  m.textContent = `Connected: Ferrite ${link.version} (${link.build})\nOn the radio now: ${held.length} satellites`
+    + (names.length ? ` (${names.join(", ")})` : "");
+  return held;
+}
+
+$("connect").onclick = async () => {
+  const m = $("radioMsg");
+  try {
+    m.className = "msg dim"; m.textContent = "Connecting…";
+    link = new Link(await serialPort());
+    await link.start();
+    await showRadio();
+    $("connect").hidden = true; $("disconnect").hidden = false; $("restore").disabled = false;
+    count();
+  } catch (e) {
+    m.className = "msg bad";
+    m.textContent = `Couldn't connect: ${e.message}\nIs the radio on, on Ferrite firmware, and the cable pushed fully in?`;
+    try { await link?.close(); } catch { /* closed */ }
+    link = null;
+  }
+};
+
+$("disconnect").onclick = async () => {
+  try { await link.close(); } catch { /* closed */ }
+  link = null;
+  $("connect").hidden = false; $("disconnect").hidden = true; $("restore").disabled = true;
+  $("radioMsg").textContent = "Disconnected."; $("radioMsg").className = "msg dim";
+  count();
+};
+
+function download(bytes, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes]));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+const stamp = () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+};
+
+let running = false;
+async function busy(fn) {
+  if (running) return; // one job on the cable at a time
+  running = true;
+  for (const id of ["send", "restore", "disconnect", "pickDef", "pickAll", "pickNone"]) $(id).disabled = true;
+  try { await fn(); } finally {
+    for (const id of ["pickDef", "pickAll", "pickNone"]) $(id).disabled = false;
+    for (const id of ["restore", "disconnect"]) $(id).disabled = !link;
+    running = false;
+    count();
+  }
+}
+
+$("send").onclick = () => busy(async () => {
+  const m = $("sendMsg"), p = $("prog");
+  const pick = all.filter((s) => chosen.has(s.norad)).sort((a, b) => b.def - a.def); // SatTrakR's defaults first
+  const recs = pick.map(S.record);
+  try {
+    m.className = "msg dim"; m.textContent = "Backing up the radio's satellites…";
+    const old = await link.readMany(S.SAT, 0, S.SATS_MAX);
+    const inf = (await link.readMany(S.SAT_INFO, 0, 1))[0]?.[1] ?? null;
+    const file = `sats-backup-${stamp()}.bin`;
+    download(S.backupFile(old, inf), file);
+    let decl = null;
+    if (inf && inf.length === S.INFO_LEN) {
+      const d = new DataView(inf.buffer, inf.byteOffset).getInt16(0, true);
+      decl = d === S.NO_DECL ? null : d; // Console's declination at the radio, kept
+    }
+    p.hidden = false; p.max = recs.length; p.value = 0;
+    await link.writeMany(S.SAT, [[S.ADD, new Uint8Array(0)]]);
+    for (let i = 0; i < recs.length; i++) {
+      m.textContent = `Sending ${pick[i].name} (${i + 1} of ${recs.length})…`;
+      await link.writeMany(S.SAT, [[i, recs[i]]]);
+      p.value = i + 1;
+    }
+    const newest = Math.max(...pick.map((s) => S.Y2000 + S.elements(s.tle.l1, s.tle.l2).epoch));
+    await link.writeMany(S.SAT_INFO, [[0, S.info(decl, newest, Math.floor(Date.now() / 1000))]]);
+    m.textContent = "Checking…";
+    const back = new Map(await link.readMany(S.SAT, 0, S.SATS_MAX));
+    const same = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
+    const bad = recs.filter((r, i) => !same(back.get(i), r)).length;
+    if (bad || back.size !== recs.length) throw new Error(`read back ${back.size} satellites, ${bad} differ: send again`);
+    m.className = "msg ok";
+    m.textContent = `Done: ${recs.length} satellites from SatTrakR are on the radio and checked.\n`
+      + `The old ones are saved as ${file} in your Downloads (Restore puts them back).`;
+    await showRadio();
+  } catch (e) {
+    m.className = "msg bad"; m.textContent = `Stopped: ${e.message}`;
+  }
+});
+
+$("restore").onclick = () => $("restoreFile").click();
+$("restoreFile").onchange = (e) => busy(async () => {
+  const f = e.target.files[0], m = $("sendMsg");
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const { recs, inf } = S.readBackup(new Uint8Array(await f.arrayBuffer()));
+    if (!confirm(`Replace the radio's satellites with the ${recs.length} in ${f.name}?`)) return;
+    await link.writeMany(S.SAT, [[S.ADD, new Uint8Array(0)]]);
+    if (recs.length) await link.writeMany(S.SAT, recs);
+    if (inf.length === S.INFO_LEN) await link.writeMany(S.SAT_INFO, [[0, inf]]);
+    m.className = "msg ok"; m.textContent = `Restored ${recs.length} satellites from ${f.name}.`;
+    await showRadio();
+  } catch (err) {
+    m.className = "msg bad"; m.textContent = `Restore stopped: ${err.message}`;
+  }
+});
+
+if (!("serial" in navigator)) {
+  $("radioMsg").className = "msg warn";
+  $("radioMsg").textContent = "This browser can't reach a USB cable. Open this page in Chrome or Edge on a computer.";
+  $("connect").disabled = true;
+}
+loadData();
+</script>
+</body>
+</html>
