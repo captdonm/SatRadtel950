@@ -9,6 +9,9 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="/vendor/leaflet.css">
+<script src="/vendor/leaflet.js"></script>
+<script src="/vendor/satellite.min.js"></script>
 <style>
   :root { --bg:#0a0a0a; --card:#151515; --line:#2a2a2a; --text:#f2f2f2; --dim:#9a9a9a; --green:#3ddc84;
           --yellow:#ffd84a; --red:#ff6b6b; --blue:#5aa9ff; }
@@ -42,6 +45,26 @@
   progress { width:100%; height:14px; margin-top:10px; accent-color:var(--green); }
   .count { margin-left:auto; color:var(--yellow); }
   input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); }
+  #map { height:460px; border-radius:10px; margin-top:12px; background:#0b2239; border:1px solid var(--line); }
+  .leaflet-container { font:600 12px system-ui, "Segoe UI", sans-serif; }
+  .leaflet-tooltip.lbl { background:rgba(10,10,10,.75); color:#e8e8e8; border:0; box-shadow:none; padding:1px 5px; font-weight:700; }
+  .leaflet-tooltip.lbl:before { display:none; }
+  .leaflet-tooltip.on { color:var(--yellow); } .leaflet-tooltip.home { color:var(--blue); }
+  .leaflet-tooltip.radio { color:var(--red); } .leaflet-tooltip.wp { color:#ff9f43; }
+  input.grid { width:96px; font:700 15px ui-monospace, Consolas, monospace; text-transform:uppercase; background:#0a0a0a;
+    color:var(--yellow); border:1px solid var(--line); border-radius:6px; padding:8px; }
+  select { font:600 14px system-ui; background:#0a0a0a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; }
+  #chosenList { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .chip { background:#262626; color:var(--text); border-radius:14px; padding:4px 11px; font-size:14px; cursor:pointer; border:1px solid transparent; }
+  .chip.on { border-color:var(--yellow); color:var(--yellow); }
+  .chip .d { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--green); margin-right:6px; }
+  .chip.on .d { background:var(--yellow); }
+  #passTable tr { cursor:pointer; } #passTable tr.sel td { color:var(--yellow); }
+  .live { color:var(--green); }
+  .hint { display:inline-block; margin-top:10px; padding:8px 14px; border-radius:8px; background:#2b2400;
+    color:var(--yellow); text-decoration:none; font-weight:700; border:1px solid #5a4a00; }
+  .hint:hover { background:#3b3200; }
+  html { scroll-behavior:smooth; }
   footer { color:var(--dim); text-align:center; font-weight:500; font-size:13px; padding-bottom:24px; }
 </style>
 </head>
@@ -49,9 +72,30 @@
 <header>
   <h1><span class="sat">SatRadtel950</span> Console <span class="call">W8CPT</span></h1>
   <div class="sub">Update the satellites on your Radtel RT-950 Pro from the SatTrakR satellite list and fresh keps.</div>
+  <a class="hint" href="#step1">⬇ Scroll down to select Satellites to load to radio</a>
 </header>
 <main>
   <section class="card">
+    <h2>🛰️ Map and next passes</h2>
+    <div class="row">
+      <label class="dim">Your grid <input class="grid" id="grid" maxlength="6" value="EN82QV"></label>
+      <label class="dim">Passes above <select id="minEl">
+        <option value="0">0°</option><option value="10" selected>10°</option><option value="20">20°</option>
+        <option value="30">30°</option><option value="45">45°</option></select></label>
+      <label class="dim"><input type="checkbox" id="coverage" checked> Receive areas</label>
+      <button class="ghost" id="useRadio" hidden>Use the radio's GPS</button>
+      <span class="dim" id="mapNote" style="margin-left:auto">Change the list in step 1 below · tap one to follow it</span>
+    </div>
+    <div id="chosenList"></div>
+    <div id="map"></div>
+    <div class="msg dim" id="radioMap"></div>
+    <table id="passTable">
+      <thead><tr><th>Satellite</th><th>Rises (your time)</th><th>Highest</th><th>Sets</th><th>Length</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="card" id="step1">
     <h2><span class="num">1</span> Satellites from SatTrakR</h2>
     <div class="row">
       <button class="ghost" id="pickDef">SatTrakR defaults</button>
@@ -97,6 +141,7 @@
 <script type="module">
 import * as S from "./sats.js";
 import { Link, serialPort } from "./link.js";
+import { SatMap, gridToLatLon, passes, compass } from "./map.js";
 
 // Same-site paths first (Netlify passes them on to the sources; see _redirects), then the sources themselves.
 const SOURCES = {
@@ -165,7 +210,7 @@ function draw() {
     }).join("<br>");
     const age = S.ageDays(s);
     tr.innerHTML = `<td><input type="checkbox" ${chosen.has(s.norad) ? "checked" : ""}></td>
-      <td>${esc(s.name)}${s.def ? ' <span class="tag aprs">default</span>' : ""}<br><span class="dim">NORAD ${s.norad}</span></td>
+      <td>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka.join(", "))})</span>` : ""}${s.def ? ' <span class="tag aprs">default</span>' : ""}<br><span class="dim">NORAD ${s.norad}</span></td>
       <td class="tp">${tps}${s.notes.map((n) => `<br><span class="warn">${esc(n)}</span>`).join("")}</td>
       <td class="${age > 7 ? "warn" : ""}">${age.toFixed(1)} days</td>`;
     tr.querySelector("input").onchange = (e) => {
@@ -183,7 +228,115 @@ function count() {
   el.textContent = `${n} of ${S.SATS_MAX} chosen`;
   el.className = "count " + (n > S.SATS_MAX ? "bad" : "");
   $("send").disabled = !link || n === 0 || n > S.SATS_MAX;
+  mapSats();
 }
+
+// ---- the map and the passes ----
+let satMap = null, passTimer = null, radioPos = null;
+const fmtTime = (d) => d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+const fmtLen = (ms) => `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}`;
+
+async function startMap() {
+  try {
+    const world = await (await fetch("/vendor/world.json")).json();
+    satMap = new SatMap($("map"), world);
+    satMap.onPick = () => { drawPasses(); chips(); };
+    let g = "EN82QV";
+    try { g = localStorage.getItem("satradtel-grid") || g; } catch { /* no storage */ }
+    $("grid").value = g;
+    setHome();
+    satMap.start();
+    mapSats();
+  } catch (e) {
+    $("map").hidden = true;
+    $("mapNote").textContent = `The map couldn't start: ${e.message}`;
+  }
+}
+
+function home() {
+  if (radioPos && $("grid").value === "RADIO") return [radioPos.lat, radioPos.lon];
+  return gridToLatLon($("grid").value);
+}
+
+function setHome() {
+  if (!satMap) return;
+  const h = home();
+  $("grid").style.borderColor = h ? "" : "var(--red)";
+  if (!h) return;
+  satMap.setHome(h, $("grid").value === "RADIO" ? "You (radio GPS)" : $("grid").value.toUpperCase());
+  try { if ($("grid").value !== "RADIO") localStorage.setItem("satradtel-grid", $("grid").value.toUpperCase()); } catch { /* no storage */ }
+  drawPasses();
+}
+
+function chips() {
+  const box = $("chosenList");
+  const list = all.filter((s) => chosen.has(s.norad));
+  box.innerHTML = list.length ? "" : '<span class="dim">No satellites checked: pick some in step 1 below.</span>';
+  for (const s of list) {
+    const c = document.createElement("span");
+    c.className = "chip" + (satMap && satMap.sel === s ? " on" : "");
+    c.innerHTML = `<span class="d"></span>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka[0])})</span>` : ""}`;
+    c.onclick = () => satMap?.pick(s);
+    box.appendChild(c);
+  }
+}
+
+function mapSats() {
+  chips();
+  if (!satMap) return;
+  satMap.setSats(all.filter((s) => chosen.has(s.norad)));
+  clearTimeout(passTimer);
+  passTimer = setTimeout(drawPasses, 200); // after the checkbox clicks settle
+}
+
+function drawPasses() {
+  const tb = $("passTable").querySelector("tbody"), h = home();
+  if (!satMap || !h) { tb.innerHTML = ""; return; }
+  const now = new Date();
+  const list = passes(satMap.sats, h, now, 24, Number($("minEl").value)).slice(0, 25);
+  tb.innerHTML = list.length ? "" : `<tr><td colspan="5" class="dim">No passes above ${$("minEl").value}° in the next 24 hours for the checked satellites.</td></tr>`;
+  for (const p of list) {
+    const tr = document.createElement("tr");
+    if (p.sat === satMap.sel) tr.className = "sel";
+    tr.innerHTML = `<td>${esc(p.sat.name)}${p.sat.aka.length ? ` <span class="dim">(${esc(p.sat.aka[0])})</span>` : ""}</td>
+      <td>${p.now ? '<span class="live">overhead now</span>' : fmtTime(p.aos)} <span class="dim">${compass(p.aosAz)}</span></td>
+      <td>${Math.round(p.maxEl)}° <span class="dim">${fmtTime(p.maxAt).split(" ").slice(1).join(" ")}</span></td>
+      <td>${fmtTime(p.los).split(" ").slice(1).join(" ")} <span class="dim">${compass(p.losAz)}</span></td>
+      <td>${fmtLen(p.los - p.aos)}</td>`;
+    tr.onclick = () => satMap.pick(p.sat);
+    tb.appendChild(tr);
+  }
+}
+setInterval(drawPasses, 60000);
+$("grid").oninput = setHome;
+$("minEl").onchange = drawPasses;
+$("coverage").onchange = (e) => { if (satMap) { satMap.coverage = e.target.checked; satMap.tick(); } };
+
+// The radio's GPS (what::RADIO, 14) and waypoints (what::WAYPOINT, 9) on the map.
+async function radioOnMap() {
+  if (!satMap || !link) return;
+  const note = $("radioMap");
+  try {
+    const r = await link.read(14, 0);
+    const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
+    const fix = r[2], lat = v.getInt32(4, true) / 1e7, lon = v.getInt32(8, true) / 1e7;
+    radioPos = (lat || lon) ? { lat, lon, fix: fix === 3 ? "3D fix" : fix === 2 ? "2D fix" : "no fix: fixed position" } : null;
+    const wps = (await link.readMany(9, 0, 256)).map(([, w]) => {
+      const wv = new DataView(w.buffer, w.byteOffset, w.byteLength);
+      let name = "";
+      for (let i = 0; i < 16 && w[i]; i++) name += String.fromCharCode(w[i]);
+      return { name, lat: wv.getInt32(16, true) / 1e7, lon: wv.getInt32(20, true) / 1e7 };
+    });
+    satMap.setRadio(radioPos, wps);
+    $("useRadio").hidden = !radioPos;
+    note.className = "msg dim";
+    note.textContent = `Radio on the map: ${radioPos ? `${radioPos.lat.toFixed(4)}, ${radioPos.lon.toFixed(4)} (${radioPos.fix})` : "no GPS position yet"}`
+      + ` · ${wps.length} waypoint${wps.length === 1 ? "" : "s"} · APRS stations heard: coming once the radio is here to test with`;
+  } catch (e) {
+    note.className = "msg warn"; note.textContent = `Couldn't read the radio's GPS and waypoints: ${e.message}`;
+  }
+}
+$("useRadio").onclick = () => { $("grid").value = "RADIO"; setHome(); };
 
 $("pickDef").onclick = () => { chosen = new Set(S.defaultPick(all).map((s) => s.norad)); draw(); };
 $("pickAll").onclick = () => { chosen = new Set(S.defaultPick(all, true).map((s) => s.norad)); draw(); };
@@ -206,6 +359,7 @@ $("connect").onclick = async () => {
     link = new Link(await serialPort());
     await link.start();
     await showRadio();
+    await radioOnMap();
     $("connect").hidden = true; $("disconnect").hidden = false; $("restore").disabled = false;
     count();
   } catch (e) {
@@ -219,6 +373,8 @@ $("connect").onclick = async () => {
 $("disconnect").onclick = async () => {
   try { await link.close(); } catch { /* closed */ }
   link = null;
+  satMap?.setRadio(null, []); $("useRadio").hidden = true; $("radioMap").textContent = "";
+  if ($("grid").value === "RADIO") { $("grid").value = "EN82QV"; setHome(); }
   $("connect").hidden = false; $("disconnect").hidden = true; $("restore").disabled = true;
   $("radioMsg").textContent = "Disconnected."; $("radioMsg").className = "msg dim";
   count();
@@ -311,6 +467,7 @@ if (!("serial" in navigator)) {
   $("radioMsg").textContent = "This browser can't reach a USB cable. Open this page in Chrome or Edge on a computer.";
   $("connect").disabled = true;
 }
+startMap();
 loadData();
 </script>
 </body>

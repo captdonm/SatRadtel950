@@ -1,7 +1,7 @@
 // SatRadtel950 Console: the Ferrite link (as tools/ferrite_link.py speaks it) over Web Serial or any byte port.
 // Frames: [type, seq, payload, crc16] COBS-coded, each ended by 0x00. No compression, one request at a time.
 
-export const HELLO = 0x01, READ_MANY = 0x17, WRITE_MANY = 0x18;
+export const HELLO = 0x01, READ = 0x10, READ_MANY = 0x17, WRITE_MANY = 0x18;
 const PROTOCOL = 1;
 const STATUS = ["ok", "bad frame", "unknown type", "bad argument", "refused", "the radio's PIN lock is on",
   "waiting for OK on the radio", "busy", "not found", "invalid", "cancelled"];
@@ -152,6 +152,17 @@ export class Link {
       first = nxt;
     }
     return out;
+  }
+
+  // One record by READ, in parts (the settings, the radio's own state).
+  async read(what, idx) {
+    let rec = new Uint8Array(0);
+    for (;;) {
+      const a = await this.ok(READ, cat(Uint8Array.of(what), u16(idx), u16(rec.length), Uint8Array.of(200)));
+      const total = a[0] | (a[1] << 8);
+      rec = cat(rec, a.slice(2));
+      if (rec.length >= total || a.length <= 2) return rec;
+    }
   }
 
   // (index, record) pairs, as many as fit in each frame.

@@ -160,6 +160,34 @@ export function radioName(entries) {
   return [...n].filter((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) < 127).join("").slice(0, 16);
 }
 
+// The other names a satellite goes by (shown in brackets beside its radio name): from SatTrakR's names
+// ("SO-131 (UNNE-1B)") and search names ("SAUDISAT 1C"), not the name itself, callsigns or notes, 3 at most.
+const NOT_NAMES = new Set(["LISTENONLY", "B", "DVBSVIDEO"]);
+const normName = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const callsign = (x) => /^[A-Z]{1,2}[0-9][A-Z]{2,3}$/i.test(x.trim());
+export function aka(entries, name) {
+  const seen = new Set([normName(name)]), out = [];
+  const add = (x) => {
+    x = x.trim();
+    const n = normName(x);
+    if (!n || seen.has(n) || NOT_NAMES.has(n) || callsign(x)) return;
+    for (const k of seen) if (n.startsWith(k) || k.startsWith(n)) { if (Math.abs(n.length - k.length) <= 1) return; }
+    seen.add(n); out.push(x);
+  };
+  for (const e of entries) {
+    for (const m of (e.name || "").matchAll(/\(([^)]*)\)/g)) m[1].split(",").forEach(add);
+    const bare = (e.name || "").replace(/\s*\(.*?\)/g, "").trim();
+    if (bare && !bare.includes(" ")) add(bare);
+  }
+  for (const e of entries) {
+    for (const sn of e.search_names || []) {
+      const m = /^(.*?)\s*\((.*)\)$/.exec(sn);
+      if (m) { add(m[1]); add(m[2]); } else add(sn);
+    }
+  }
+  return out.slice(0, 3);
+}
+
 // Every satellite the radio could hold from this list, in list order, and what can't be: {sats, skipped}.
 // Each sat: {norad, name, status, tps, entries, tle, notes, def (SatTrakR switches it on by default)}.
 export function candidates(list, tles) {
@@ -188,7 +216,8 @@ export function candidates(list, tles) {
     }
     if (!tps.length) continue;
     const active = es.map((e) => String(e.active || "")).join(" ").toLowerCase();
-    sats.push({ norad, name: radioName(es), status: active.includes("unknown") ? 2 : 0, tps, entries: es,
+    const name = radioName(es);
+    sats.push({ norad, name, aka: aka(es, name), status: active.includes("unknown") ? 2 : 0, tps, entries: es,
       tle: tles.get(norad), notes, def: es.some((e) => e.on_by_default) });
   }
   return { sats, skipped };
