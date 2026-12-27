@@ -19,6 +19,12 @@ export function gridToLatLon(g) {
   return [lat, lon];
 }
 
+// The TLE's epoch in seconds since 2000 (from line 1).
+function satrecEpoch(s) {
+  const r = satrecOf(s);
+  return (r.jdsatepoch + (r.jdsatepochF || 0) - 2451544.5) * 86400;
+}
+
 const satrecOf = (s) => (s._satrec ??= satellite.twoline2satrec(s.tle.l1, s.tle.l2));
 
 // Where a satellite is at `date`: {lat, lon, alt km} or null.
@@ -164,7 +170,8 @@ export class SatMap {
         .bindTooltip(s.name, { permanent: true, direction: "right", className: on ? "lbl on" : "lbl" })
         .addTo(this.dots);
       dot.on("click", () => this.pick(s));
-      dot.bindPopup(() => `<b>${s.name}</b><br>NORAD ${s.norad}<br>${p.lat.toFixed(1)}°, ${p.lon.toFixed(1)}° · ${Math.round(p.alt)} km up`);
+      const age = (Date.now() / 1000 - (946684800 + satrecEpoch(s))) / 86400;
+      dot.bindPopup(() => `<b>${s.name}</b><br>NORAD ${s.norad}<br>${p.lat.toFixed(1)}°, ${p.lon.toFixed(1)}° · ${Math.round(p.alt)} km up<br>TLE ${age.toFixed(1)} days old`);
     }
   }
 

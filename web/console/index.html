@@ -65,6 +65,9 @@
     color:var(--yellow); text-decoration:none; font-weight:700; border:1px solid #5a4a00; }
   .hint:hover { background:#3b3200; }
   html { scroll-behavior:smooth; }
+  .tlebox { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between; margin-top:12px;
+    background:#0f1f14; border:1px solid #24402c; border-radius:10px; padding:10px 14px; }
+  .tlebox b { color:var(--green); } .tlebox b.src { color:var(--text); }
   footer { color:var(--dim); text-align:center; font-weight:500; font-size:13px; padding-bottom:24px; }
 </style>
 </head>
@@ -103,9 +106,13 @@
       <button class="ghost" id="pickNone">None</button>
       <span class="count" id="count"></span>
     </div>
+    <div class="tlebox">
+      <div><b>TLEs (keps)</b> <span id="tleAge" class="dim">downloading…</span></div>
+      <button id="refreshTle">↻ Update TLEs</button>
+    </div>
     <div class="msg dim" id="dataMsg">Getting the SatTrakR satellite list and keps…</div>
     <table id="satTable" hidden>
-      <thead><tr><th></th><th>Satellite</th><th>Transponders</th><th>Keps</th></tr></thead>
+      <thead><tr><th></th><th>Satellite</th><th>Transponders</th><th>TLE age</th></tr></thead>
       <tbody></tbody>
     </table>
     <details id="leftOut" hidden><summary></summary><ul></ul></details>
@@ -123,11 +130,11 @@
   </section>
 
   <section class="card">
-    <h2><span class="num">3</span> Send to the radio</h2>
+    <h2><span class="num">3</span> Update TLEs on the radio</h2>
     <div class="dim">Backs up the satellites now on the radio (a file is saved to your Downloads), replaces them with
       the ones checked above, then reads them back to check.</div>
     <div class="row" style="margin-top:10px">
-      <button id="send" disabled>Back up and send</button>
+      <button id="send" disabled>Update TLEs on radio</button>
       <button class="ghost" id="restore" disabled>Restore a backup…</button>
       <input type="file" id="restoreFile" accept=".bin" hidden>
     </div>
@@ -146,7 +153,7 @@ import { SatMap, gridToLatLon, passes, compass } from "./map.js";
 // Same-site paths first (Netlify passes them on to the sources; see _redirects), then the sources themselves.
 const SOURCES = {
   list: ["/data/satellites.json", "https://sattrakr.netlify.app/satellites.json"],
-  tle: [["/data/tle", "SatTrakR server"], ["https://sattrakr-server.onrender.com/api/tle", "SatTrakR server"],
+  tle: [["/data/tle", "SatTrakR server (PE0SAT/CelesTrak)"], ["https://sattrakr-server.onrender.com/api/tle", "SatTrakR server (PE0SAT/CelesTrak)"],
         ["/data/celestrak-amateur", "CelesTrak"]],
 };
 const $ = (id) => document.getElementById(id);
@@ -161,6 +168,25 @@ async function getText(url, ms = 70000) {
   } finally { clearTimeout(t); }
 }
 
+let tlesAt = null, tleSources = [];
+function tleAge() {
+  const el = $("tleAge");
+  if (!tlesAt || !all.length) return;
+  const pick = all.filter((s) => chosen.has(s.norad)), list = pick.length ? pick : all;
+  const ages = list.map((s) => [S.ageDays(s), s]).sort((a, b) => a[0] - b[0]);
+  const [old, oldSat] = ages[ages.length - 1];
+  const when = tlesAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  el.className = old > 7 ? "warn" : "dim";
+  el.innerHTML = `downloaded ${when} from <b class="src">${esc(tleSources.join(" + "))}</b><br>` + esc(`${pick.length ? "checked satellites" : "all"}: ${ages[0][0].toFixed(1)} to ${old.toFixed(1)} days old`
+    + (old > 7 ? ` (${oldSat.name} has only old TLEs at the sources)` : ""));
+}
+
+$("refreshTle").onclick = async () => {
+  const b = $("refreshTle");
+  b.disabled = true; b.textContent = "Updating…";
+  try { await loadData(); } finally { b.disabled = false; b.textContent = "↻ Update TLEs"; }
+};
+
 async function loadData() {
   const msg = $("dataMsg");
   let list = null;
@@ -171,20 +197,24 @@ async function loadData() {
   const tles = new Map(), used = [];
   msg.textContent = "Getting keps (the SatTrakR server can take up to a minute to wake up)…";
   for (const [u, name] of SOURCES.tle) {
-    if (name === "SatTrakR server" && used.some((x) => x.startsWith(name))) continue;
+    if (name.startsWith("SatTrakR") && used.some((x) => x.startsWith(name))) continue;
     try {
       const got = S.parseTles(await getText(u));
       let added = 0;
-      for (const [n, t] of got) if (!tles.has(n)) { tles.set(n, t); added++; }
+      for (const [n, t] of got) if (!tles.has(n)) { t.src = name; tles.set(n, t); added++; }
       if (added) used.push(`${name} (${added})`);
     } catch { /* next */ }
   }
+  tleSources = used;
   if (!tles.size) { msg.className = "msg bad"; msg.textContent = "Couldn't get any keps. Check the internet and reload."; return; }
   const { sats, skipped } = S.candidates(list, tles);
+  const again = all.length > 0;
   all = sats;
-  chosen = new Set(S.defaultPick(all).map((s) => s.norad));
+  if (!again) chosen = new Set(S.defaultPick(all).map((s) => s.norad));
+  else chosen = new Set(all.filter((s) => chosen.has(s.norad)).map((s) => s.norad));
+  tlesAt = new Date();
   msg.className = "msg dim";
-  msg.textContent = `SatTrakR list updated ${list.updated ?? "?"} · keps from ${used.join(", ")}`;
+  msg.textContent = `SatTrakR satellite list updated ${list.updated ?? "?"}`;
   const lo = $("leftOut");
   lo.querySelector("summary").textContent = `${skipped.length} SatTrakR entries the RT-950 Pro can't work (tap to see why)`;
   lo.querySelector("ul").innerHTML = skipped.map(([k, w]) => `<li>${esc(k)}: ${esc(w)}</li>`).join("");
@@ -212,7 +242,7 @@ function draw() {
     tr.innerHTML = `<td><input type="checkbox" ${chosen.has(s.norad) ? "checked" : ""}></td>
       <td>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka.join(", "))})</span>` : ""}${s.def ? ' <span class="tag aprs">default</span>' : ""}<br><span class="dim">NORAD ${s.norad}</span></td>
       <td class="tp">${tps}${s.notes.map((n) => `<br><span class="warn">${esc(n)}</span>`).join("")}</td>
-      <td class="${age > 7 ? "warn" : ""}">${age.toFixed(1)} days</td>`;
+      <td class="${age > 7 ? "warn" : ""}">${age.toFixed(1)} days<br><span class="dim">${esc((s.tle.src || "").replace(" (PE0SAT/CelesTrak)", ""))}</span></td>`;
     tr.querySelector("input").onchange = (e) => {
       if (e.target.checked) chosen.add(s.norad); else chosen.delete(s.norad);
       count();
@@ -228,6 +258,7 @@ function count() {
   el.textContent = `${n} of ${S.SATS_MAX} chosen`;
   el.className = "count " + (n > S.SATS_MAX ? "bad" : "");
   $("send").disabled = !link || n === 0 || n > S.SATS_MAX;
+  tleAge();
   mapSats();
 }
 
@@ -275,7 +306,9 @@ function chips() {
   for (const s of list) {
     const c = document.createElement("span");
     c.className = "chip" + (satMap && satMap.sel === s ? " on" : "");
-    c.innerHTML = `<span class="d"></span>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka[0])})</span>` : ""}`;
+    const age = S.ageDays(s);
+    c.innerHTML = `<span class="d"></span>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka[0])})</span>` : ""}`
+      + ` <span class="${age > 7 ? "warn" : "dim"}" title="TLE age">· ${age.toFixed(1)} d</span>`;
     c.onclick = () => satMap?.pick(s);
     box.appendChild(c);
   }
@@ -298,7 +331,8 @@ function drawPasses() {
   for (const p of list) {
     const tr = document.createElement("tr");
     if (p.sat === satMap.sel) tr.className = "sel";
-    tr.innerHTML = `<td>${esc(p.sat.name)}${p.sat.aka.length ? ` <span class="dim">(${esc(p.sat.aka[0])})</span>` : ""}</td>
+    const age = S.ageDays(p.sat);
+    tr.innerHTML = `<td>${esc(p.sat.name)}${p.sat.aka.length ? ` <span class="dim">(${esc(p.sat.aka[0])})</span>` : ""}<br><span class="${age > 7 ? "warn" : "dim"}">TLE ${age.toFixed(1)} days old</span></td>
       <td>${p.now ? '<span class="live">overhead now</span>' : fmtTime(p.aos)} <span class="dim">${compass(p.aosAz)}</span></td>
       <td>${Math.round(p.maxEl)}° <span class="dim">${fmtTime(p.maxAt).split(" ").slice(1).join(" ")}</span></td>
       <td>${fmtTime(p.los).split(" ").slice(1).join(" ")} <span class="dim">${compass(p.losAz)}</span></td>
@@ -347,8 +381,13 @@ async function showRadio() {
   const names = held.map(([, r]) => S.peek(r).name);
   const m = $("radioMsg");
   m.className = "msg ok";
+  const ages = held.map(([, r]) => (Date.now() / 1000 - (S.Y2000 + S.peek(r).epoch)) / 86400);
+  const oldest = ages.length ? Math.max(...ages) : 0;
   m.textContent = `Connected: Ferrite ${link.version} (${link.build})\nOn the radio now: ${held.length} satellites`
-    + (names.length ? ` (${names.join(", ")})` : "");
+    + (names.length ? ` (${names.join(", ")})` : "")
+    + (ages.length ? `\nTLEs on the radio: ${Math.min(...ages).toFixed(1)} to ${oldest.toFixed(1)} days old` : "")
+    + (oldest > 7 ? " · time to update them (step 3)" : "");
+  m.className = oldest > 7 ? "msg warn" : "msg ok";
   return held;
 }
 
@@ -436,7 +475,7 @@ $("send").onclick = () => busy(async () => {
     const bad = recs.filter((r, i) => !same(back.get(i), r)).length;
     if (bad || back.size !== recs.length) throw new Error(`read back ${back.size} satellites, ${bad} differ: send again`);
     m.className = "msg ok";
-    m.textContent = `Done: ${recs.length} satellites from SatTrakR are on the radio and checked.\n`
+    m.textContent = `Done: TLEs updated. ${recs.length} satellites from SatTrakR are on the radio and checked.\n`
       + `The old ones are saved as ${file} in your Downloads (Restore puts them back).`;
     await showRadio();
   } catch (e) {
