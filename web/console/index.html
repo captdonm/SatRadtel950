@@ -152,7 +152,7 @@ import { SatMap, gridToLatLon, passes, compass } from "./map.js";
 
 // Same-site paths first (Netlify passes them on to the sources; see _redirects), then the sources themselves.
 const SOURCES = {
-  list: ["/data/satellites.json", "https://sattrakr.netlify.app/satellites.json"],
+  list: ["/data/satellites.json", "https://sattrakr.netlify.app/satellites.json", "/sattrakr-satellites.json"],
   tle: [["/data/tle", "SatTrakR server (PE0SAT/CelesTrak)"], ["https://sattrakr-server.onrender.com/api/tle", "SatTrakR server (PE0SAT/CelesTrak)"],
         ["/data/celestrak-amateur", "CelesTrak"]],
 };
@@ -189,9 +189,12 @@ $("refreshTle").onclick = async () => {
 
 async function loadData() {
   const msg = $("dataMsg");
-  let list = null;
+  let list = null, listFrom = "";
   for (const u of SOURCES.list) {
-    try { const d = JSON.parse(await getText(u, 20000)); if (Array.isArray(d.satellites)) { list = d; break; } } catch { /* next */ }
+    try {
+      const d = JSON.parse(await getText(u, 20000));
+      if (Array.isArray(d.satellites)) { list = d; listFrom = u; break; }
+    } catch { /* next */ }
   }
   if (!list) { msg.className = "msg bad"; msg.textContent = "Couldn't get the SatTrakR satellite list. Check the internet and reload."; return; }
   const tles = new Map(), used = [];
@@ -214,7 +217,9 @@ async function loadData() {
   else chosen = new Set(all.filter((s) => chosen.has(s.norad)).map((s) => s.norad));
   tlesAt = new Date();
   msg.className = "msg dim";
-  msg.textContent = `SatTrakR satellite list updated ${list.updated ?? "?"}`;
+  msg.textContent = `SatTrakR satellite list updated ${list.updated ?? "?"}`
+    + (listFrom === "/sattrakr-satellites.json" ? " (the copy saved with this page: SatTrakR's live list couldn't be reached)" : "");
+  if (listFrom === "/sattrakr-satellites.json") msg.className = "msg warn";
   const lo = $("leftOut");
   lo.querySelector("summary").textContent = `${skipped.length} SatTrakR entries the RT-950 Pro can't work (tap to see why)`;
   lo.querySelector("ul").innerHTML = skipped.map(([k, w]) => `<li>${esc(k)}: ${esc(w)}</li>`).join("");
