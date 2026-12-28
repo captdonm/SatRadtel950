@@ -1,7 +1,7 @@
 {
   "id": "/update.html",
-  "name": "W8CPT SatRadtel950 Firmware",
-  "short_name": "SatRadtel950 Firmware",
+  "name": "W8CPT-SatRadtel950-Pro Firmware",
+  "short_name": "W8CPT-SatRadtel950-Pro Firmware",
   "start_url": "/update.html",
   "scope": "/update.html",
   "display": "standalone",

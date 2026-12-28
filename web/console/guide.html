@@ -46,7 +46,7 @@
       <li><a href="#risk">Disclaimer</a></li>
       <li><a href="#need">What you need</a></li>
       <li><a href="#ferrite">Install the official Ferrite first</a></li>
-      <li><a href="#install">Update to SatRadtel950</a></li>
+      <li><a href="#install">Update to W8CPT-SatRadtel950-Pro</a></li>
       <li><a href="#changes">What's removed and what's kept</a></li>
       <li><a href="#tle">Update satellites and TLEs</a></li>
       <li><a href="#sources">Where the TLEs come from</a></li>
@@ -63,7 +63,7 @@
     <div class="risk"><b>⚠️ Install at your own risk.</b> W8CPT-SatRadtel950-Pro is <b>experimental firmware</b>. Every release is
       tested by W8CPT on his own Radtel RT-950 Pro before it is published, and W8CPT will never release a version that hasn't been
       tested and works on his own radio. It is still experimental firmware, and you use it at your own risk.</div>
-    <p>SatRadtel950 is W8CPT's version of <a href="https://ferritefw.dev" target="_blank" rel="noopener">Ferrite</a>, the open firmware for
+    <p>W8CPT-SatRadtel950-Pro is W8CPT's version of <a href="https://ferritefw.dev" target="_blank" rel="noopener">Ferrite</a>, the open firmware for
       the RT-950 Pro, changed for satellite work. It is free for personal, non-commercial use, under Ferrite's PolyForm Noncommercial license.</p>
   </section>
 
@@ -93,26 +93,31 @@
   </section>
 
   <section id="install">
-    <h2>4. Update to SatRadtel950 <span class="soon">first recorder release coming</span></h2>
+    <h2>4. Update to W8CPT-SatRadtel950-Pro <span class="soon">first recorder release coming</span></h2>
     <p>With Ferrite on the radio, open the <a href="/update.html">install page</a> in Chrome or Edge and follow its 7 steps:</p>
     <ol>
       <li><b>Radio:</b> tick the disclaimer, plug in, turn on, click <b>Detect Radio</b>.</li>
-      <li><b>Version:</b> pick the newest SatRadtel950 build.</li>
+      <li><b>Version:</b> pick the newest W8CPT-SatRadtel950-Pro build.</li>
       <li><b>Things you need</b> and <b>4 If a problem occurs:</b> read them and tick the boxes.</li>
       <li><b>Save your channels:</b> confirm you made a backup in Ferrite Console.</li>
       <li><b>Install:</b> the firmware goes in through the radio's bootloader, then its texts, logo and fonts over the cable.
         <b>Don't unplug the radio</b> (about 2 to 3 minutes).</li>
       <li><b>Check:</b> the page reconnects and confirms the version.</li>
     </ol>
+    <div class="risk" style="margin-top:12px"><b>⚠️ Don't install Ferrite's own updates over W8CPT-SatRadtel950-Pro.</b>
+      Once your radio runs W8CPT-SatRadtel950-Pro, update it only from this site's <a href="/update.html">install page</a>.
+      An update from Ferrite Console (Firmware › Update) replaces W8CPT-SatRadtel950-Pro with plain Ferrite: the recorder and
+      the extra SSTV modes are gone, and your recordings can be erased. Ferrite's improvements come to you inside
+      W8CPT-SatRadtel950-Pro updates, after W8CPT has tested them on his own radio. Ferrite Console is still fine for backups.</div>
   </section>
 
   <section id="changes">
     <h2>5. What's removed and what's kept</h2>
-    <p>To record whole passes on the radio, SatRadtel950 gives up some of Ferrite's features and uses their storage for recordings:
+    <p>To record whole passes on the radio, W8CPT-SatRadtel950-Pro gives up some of Ferrite's features and uses their storage for recordings:
       about <b>1.45 MB, about 9.7 minutes of FM voice</b> (or about 4 Robot 36 or 2 PD120 pictures). A later phase trims more, for about
       <b>2.0 MB (about 13.5 minutes)</b>.</p>
     <table>
-      <tr><th>Feature</th><th>In SatRadtel950</th></tr>
+      <tr><th>Feature</th><th>In W8CPT-SatRadtel950-Pro</th></tr>
       <tr><td>ACARS, CW, DSC, FT8 / FT4, WSPR</td><td>Removed</td></tr>
       <tr><td>Menu languages other than English</td><td>Removed (English only)</td></tr>
       <tr><td>Saved SSTV pictures</td><td>Replaced: the radio keeps the recording and redraws the picture with <b>View picture</b></td></tr>
@@ -126,7 +131,7 @@
   <section id="tle">
     <h2>6. Update satellites and TLEs</h2>
     <p>Keps go stale in about a week, so update them before a busy satellite weekend. The <a href="/">satellites page</a> does it, with the
-      official Ferrite as well as SatRadtel950.</p>
+      official Ferrite as well as W8CPT-SatRadtel950-Pro.</p>
     <ol>
       <li>Open <a href="/">satradtel950.netlify.app</a>. The map shows the checked satellites now and the next passes for your grid
         (type yours in <b>Your grid</b>).</li>
@@ -163,7 +168,7 @@
       <tr><th>Key</th><th>Does</th></tr>
       <tr><td><kbd>PTT</kbd></td><td>Talk on the uplink</td></tr>
       <tr><td><kbd>PF1</kbd></td><td>Squelch open / closed (open is best on passes)</td></tr>
-      <tr><td><kbd>PF2</kbd> <span class="soon">SatRadtel950</span></td><td>Start / stop recording</td></tr>
+      <tr><td><kbd>PF2</kbd> <span class="soon">W8CPT-SatRadtel950-Pro</span></td><td>Start / stop recording</td></tr>
       <tr><td><kbd>◀</kbd> <kbd>▶</kbd></td><td>Fine-tune the Doppler</td></tr>
       <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Choose the transponder (ISS: FM, school contacts, SSTV, APRS)</td></tr>
       <tr><td><kbd>*</kbd></td><td>Full duplex / half duplex (full duplex: hear your own signal come back)</td></tr>
@@ -229,7 +234,8 @@
         <b>Install</b> again; it starts over and finishes.</li>
       <li><b>The radio won't start, or shows "Firmware Error!"</b>: turn it off, hold the <b>bottom two side buttons</b> and turn it on.
         That opens the bootloader. Then install again from the install page, or the official Ferrite with Ferrite Console.</li>
-      <li><b>Back to the official Ferrite:</b> Ferrite Console › Firmware › Install. <b>Back to Radtel's firmware:</b> Ferrite Console's
+      <li><b>Ferrite's own updates:</b> don't install them over W8CPT-SatRadtel950-Pro (section 4); its updates bring Ferrite's improvements, tested.</li>
+      <li><b>Back to the official Ferrite on purpose:</b> Ferrite Console › Firmware › Install. <b>Back to Radtel's firmware:</b> Ferrite Console's
         restore, with the backup from section 3.</li>
       <li>The radio's <b>calibration is never written</b> by these pages, Ferrite Console or the bootloader.</li>
       <li><b>Problems or questions:</b> <a href="https://github.com/captdonm/SatRadtel950/issues" target="_blank" rel="noopener">report them on GitHub</a>.</li>

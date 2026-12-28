@@ -50,7 +50,7 @@
 <body>
 <header>
   <h1><span class="g">W8CPT-SatRadtel950-Pro</span> Firmware <span class="y">Install</span></h1>
-  <div class="sub">Install or update SatRadtel950 on a Radtel RT-950 Pro, from Chrome or Edge, over the programming cable.</div>
+  <div class="sub">Install or update W8CPT-SatRadtel950-Pro on a Radtel RT-950 Pro, from Chrome or Edge, over the programming cable.</div>
   <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="/guide.html">📖 Guides</a><a href="#" id="startAgain">↺ Start again</a></nav>
   <div class="steps" id="steps"></div>
 </header>
@@ -87,7 +87,7 @@ async function connect() {
   if (st.link) return st.link;
   st.port ??= await serialPort();
   const link = new Link(st.port);
-  await link.start("SatRadtel950 installer");
+  await link.start("W8CPT-SatRadtel950-Pro installer");
   st.link = link;
   const [layout, data] = helloLayouts(link.hello);
   st.radio = { version: link.version, build: link.build, layout, data };
@@ -114,7 +114,7 @@ const VIEWS = [
     ${nav(st.risk)}`,
   // 2 Version
   () => `<div class="step-n">STEP 2 OF 7</div><h2>Version</h2>
-    <div class="dim">Pick the SatRadtel950 build to install.</div>
+    <div class="dim">Pick the W8CPT-SatRadtel950-Pro build to install.</div>
     <div id="vers"><div class="dim" style="margin-top:10px">Looking for builds…</div></div>
     <div class="row"><button class="ghost" id="pickFile">Use a .ffw file from this computer…</button><input type="file" id="ffw" accept=".ffw" hidden></div>
     <div class="msg" id="verMsg">${st.file ? fileSummary() : ""}</div>
@@ -125,7 +125,7 @@ const VIEWS = [
       <li>The radio's <b>programming cable</b> (USB), pushed fully into the radio's side jack.</li>
       <li><b>Chrome or Edge</b> on a Windows, Mac or Linux computer (phones and Firefox can't reach the cable).</li>
       <li>The radio <b>charged above 50%</b>. Don't unplug it or turn it off while it installs (about 2 to 3 minutes).</li>
-      <li>The radio already running <b>Ferrite or SatRadtel950</b>. On Radtel's own firmware, first install the official Ferrite with Ferrite Console (it takes the full backup that first install needs).</li>
+      <li>The radio already running <b>Ferrite or W8CPT-SatRadtel950-Pro</b>. On Radtel's own firmware, first install the official Ferrite with Ferrite Console (it takes the full backup that first install needs).</li>
       <li><b>Ferrite Console closed</b>, and any other program using the cable: only one can use it at a time.</li>
     </ul>
     <label class="chk"><input type="checkbox" id="need" ${st.need ? "checked" : ""}> I have all of these.</label>
@@ -137,7 +137,8 @@ const VIEWS = [
         Plug back in and click <b>Install</b> again: it starts over and finishes.</li>
       <li><b>The radio won't start, or shows "Firmware Error!"</b>: turn it off, hold the <b>bottom two side buttons</b> and turn it on.
         That opens the bootloader. Then click <b>Install</b> here again, or install the official Ferrite with Ferrite Console.</li>
-      <li><b>Back to the official Ferrite</b> at any time: Ferrite Console › Firmware › Install.</li>
+      <li><b>Don't install Ferrite's own updates over W8CPT-SatRadtel950-Pro</b> (Ferrite Console › Firmware › Update): that replaces it with plain Ferrite, without the recorder, and recordings can be erased. Update from this page; its updates bring Ferrite's improvements, tested by W8CPT.</li>
+      <li><b>Back to the official Ferrite</b> on purpose, at any time: Ferrite Console › Firmware › Install.</li>
       <li><b>Back to Radtel's firmware</b>: Ferrite Console's restore, with the backup you made when you first installed Ferrite.</li>
     </ol>
     <div class="box y">The radio's calibration is never written by this page, by Ferrite Console or by the bootloader.</div>
@@ -173,10 +174,10 @@ const VIEWS = [
 function fileSummary() {
   const f = st.file;
   const parts = f.parts.map((p) => p.name).join(", ");
-  return `<span class="ok">✓ ${esc(st.fileName)}: SatRadtel950 ${esc(f.version)}, build ${esc(f.build)} (${esc(f.kind)}, layout ${f.layout}), `
+  return `<span class="ok">✓ ${esc(st.fileName)}: W8CPT-SatRadtel950-Pro ${esc(f.version)}, build ${esc(f.build)} (${esc(f.kind)}, layout ${f.layout}), `
     + `${(f.btf.length / 1024).toFixed(0)} KB firmware + ${f.parts.length} parts (${esc(parts)}). Checked: every file's SHA-256, `
     + `the image's model tags, size and build, every part's header and target.</span>`
-    + (f.signed ? "" : `\n<span class="dim">Unsigned: a SatRadtel950 build (official Ferrite releases are signed; install those with Ferrite Console).</span>`);
+    + (f.signed ? "" : `\n<span class="dim">Unsigned: a W8CPT-SatRadtel950-Pro build (official Ferrite releases are signed; install those with Ferrite Console).</span>`);
 }
 
 async function useFile(buf, name) {
@@ -295,7 +296,7 @@ function render() {
     } catch (e) {
       await dropPort();
       m.className = "msg bad";
-      m.textContent = `No Ferrite radio answered (${e.message}).\nIs it on, on Ferrite or SatRadtel950 firmware, with the cable pushed fully in? `
+      m.textContent = `No Ferrite radio answered (${e.message}).\nIs it on, on Ferrite or W8CPT-SatRadtel950-Pro firmware, with the cable pushed fully in? `
         + "A radio on Radtel's firmware: install the official Ferrite with Ferrite Console first.";
     }
   };
