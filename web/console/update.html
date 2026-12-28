@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install · W8CPT-SatRadtel950-Pro Firmware</title>
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png">
-<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icon-fw.svg" type="image/svg+xml">
+<link rel="icon" href="/icon-fw-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icon-fw-180.png">
+<link rel="manifest" href="/manifest-fw.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0a0a0a">
 <style>
   :root { --bg:#0a0a0a; --card:#151515; --line:#2a2a2a; --text:#f2f2f2; --dim:#9a9a9a; --green:#3ddc84;
@@ -50,7 +51,7 @@
 <header>
   <h1><span class="g">W8CPT-SatRadtel950-Pro</span> Firmware <span class="y">Install</span></h1>
   <div class="sub">Install or update SatRadtel950 on a Radtel RT-950 Pro, from Chrome or Edge, over the programming cable.</div>
-  <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="#" id="startAgain">↺ Start again</a></nav>
+  <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="/guide.html">📖 Guides</a><a href="#" id="startAgain">↺ Start again</a></nav>
   <div class="steps" id="steps"></div>
 </header>
 <main>
@@ -64,7 +65,7 @@ import { Link, serialPort } from "./link.js";
 import { checkFfw, flashMcu, writeParts, waitForFerrite, helloLayouts, Refused } from "./flash.js";
 
 const STEPS = ["Radio", "Version", "Things you need", "If a problem occurs", "Save your channels", "Install", "Check"];
-const st = { step: 0, port: null, link: null, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false };
+const st = { risk: false, step: 0, port: null, link: null, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -102,11 +103,15 @@ const VIEWS = [
   // 1 Radio
   () => `<div class="step-n">STEP 1 OF 7</div><h2>Radio</h2>
     <div class="dim">This firmware is for one radio.</div>
-    <div class="radio-pick"><img src="/icon-192.png" alt=""><div><b>Radtel RT-950 Pro</b><span class="tag">Supported</span><br>
+    <div class="radio-pick"><img src="/icon-fw-192.png" alt=""><div><b>Radtel RT-950 Pro</b><span class="tag">Supported</span><br>
       <span class="dim">Also sold under other names on the same hardware. Not for the RT-950 (non-Pro) or other radios.</span></div></div>
     <div class="row"><button class="ghost" id="detect">Detect Radio</button><span class="dim">Connect the radio, turn it on, then click Detect Radio.</span></div>
     <div class="msg" id="detMsg">${st.radio ? `<span class="ok">Found: ${esc(radioLine(st.radio))}</span>` : ""}</div>
-    ${nav(true)}`,
+    <div class="box y"><b>⚠️ Install at your own risk.</b> W8CPT-SatRadtel950-Pro is <b>experimental firmware</b>. Every release is
+      tested by W8CPT on his own Radtel RT-950 Pro before it is published, and W8CPT will never release a version that hasn't been
+      tested and works on his own radio. It is still experimental firmware, and you use it at your own risk.</div>
+    <label class="chk"><input type="checkbox" id="risk" ${st.risk ? "checked" : ""}> I understand: this is experimental firmware and I install it at my own risk.</label>
+    ${nav(st.risk)}`,
   // 2 Version
   () => `<div class="step-n">STEP 2 OF 7</div><h2>Version</h2>
     <div class="dim">Pick the SatRadtel950 build to install.</div>
@@ -279,6 +284,7 @@ async function check() {
 function render() {
   $("card").innerHTML = VIEWS[st.step]();
   wire();
+  if (st.step === 0) $("risk").onchange = (e) => { st.risk = e.target.checked; $("next").disabled = !st.risk; };
   if (st.step === 0) $("detect").onclick = async () => {
     const m = $("detMsg");
     try {
@@ -305,7 +311,7 @@ function render() {
   if (st.step === 6) $("check").onclick = check;
 }
 
-$("startAgain").onclick = async (e) => { e.preventDefault(); await dropPort(); Object.assign(st, { step: 0, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false }); go(0); };
+$("startAgain").onclick = async (e) => { e.preventDefault(); await dropPort(); Object.assign(st, { risk: false, step: 0, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false }); go(0); };
 $("toHelp").onclick = (e) => { e.preventDefault(); go(3); };
 if (!("serial" in navigator)) {
   document.querySelector("header .sub").insertAdjacentHTML("afterend", '<div class="box r">This browser can\'t reach a USB cable. Open this page in Chrome or Edge on a computer.</div>');

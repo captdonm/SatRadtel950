@@ -68,6 +68,7 @@
   .tlebox { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between; margin-top:12px;
     background:#0f1f14; border:1px solid #24402c; border-radius:10px; padding:10px 14px; }
   .tlebox b { color:var(--green); } .tlebox b.src { color:var(--text); }
+  .risk { margin-top:10px; padding:10px 14px; border-radius:8px; background:#2b2400; border:1px solid #5a4a00; color:var(--yellow); font-weight:500; }
   footer { color:var(--dim); text-align:center; font-weight:500; font-size:13px; padding-bottom:24px; }
 </style>
 </head>
@@ -77,6 +78,7 @@
   <div class="sub">Update the satellites on your Radtel RT-950 Pro from the SatTrakR satellite list and fresh keps.</div>
   <a class="hint" href="#step1">⬇ Scroll down to select Satellites to load to radio</a>
   <a class="hint" href="/update.html" style="margin-left:8px">⬆ Install or update W8CPT-SatRadtel950-Pro Firmware</a>
+  <a class="hint" href="/guide.html" style="margin-left:8px">📖 Guides: install, TLEs, voice and SSTV passes</a>
 </header>
 <main>
   <section class="card">
@@ -134,6 +136,10 @@
     <h2><span class="num">3</span> Update TLEs on the radio</h2>
     <div class="dim">Backs up the satellites now on the radio (a file is saved to your Downloads), replaces them with
       the ones checked above, then reads them back to check.</div>
+    <div class="risk"><b>⚠️ Use at your own risk.</b> W8CPT-SatRadtel950-Pro is <b>experimental firmware</b>, and this page
+      changes the satellites stored on your radio. Every release is tested by W8CPT on his own Radtel RT-950 Pro before it is
+      published, and W8CPT will never release a version that hasn't been tested and works on his own radio. It is still
+      experimental, and you use it at your own risk. The page backs up your radio's satellites before it changes them.</div>
     <div class="row" style="margin-top:10px">
       <button id="send" disabled>Update TLEs on radio</button>
       <button class="ghost" id="restore" disabled>Restore a backup…</button>
@@ -143,7 +149,8 @@
     <div class="msg" id="sendMsg"></div>
   </section>
 </main>
-<footer>Chrome or Edge on a computer · satellites: W8CPT-SatTrakR · keps: SatTrakR server, CelesTrak ·
+<footer>⚠️ SatRadtel950 is experimental firmware: install and use it at your own risk. ·
+  Chrome or Edge on a computer · satellites: W8CPT-SatTrakR · keps: SatTrakR server, CelesTrak ·
   firmware: Ferrite (ferritefw.dev), SatRadtel950 changes by W8CPT</footer>
 
 <script type="module">

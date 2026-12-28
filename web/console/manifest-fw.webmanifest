@@ -1,0 +1,29 @@
+{
+  "id": "/update.html",
+  "name": "W8CPT SatRadtel950 Firmware",
+  "short_name": "SatRadtel950 Firmware",
+  "start_url": "/update.html",
+  "scope": "/update.html",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/icon-fw-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-fw-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-fw.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
