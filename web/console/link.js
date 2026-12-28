@@ -73,6 +73,7 @@ export class Link {
     const h = await this.ok(HELLO, cat(Uint8Array.of(PROTOCOL, 0), new Uint8Array(7), new TextEncoder().encode(name)));
     if (h[0] !== PROTOCOL) throw new Error(`the radio speaks link protocol ${h[0]}, this page ${PROTOCOL}`);
     if (!h[2]) throw new RadioError(5);
+    this.hello = h;
     const n = h[3];
     this.version = new TextDecoder().decode(h.slice(4, 4 + n));
     const b = h[4 + n];

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install · W8CPT-SatRadtel950-Pro Firmware</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#0a0a0a">
+<style>
+  :root { --bg:#0a0a0a; --card:#151515; --line:#2a2a2a; --text:#f2f2f2; --dim:#9a9a9a; --green:#3ddc84;
+          --yellow:#ffd84a; --red:#ff6b6b; --blue:#5aa9ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:600 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header, main { max-width:900px; margin:auto; padding:0 20px; }
+  header { padding-top:20px; }
+  h1 { margin:0; font-size:26px; } h1 .g { color:var(--green); } h1 .y { color:var(--yellow); }
+  .sub { color:var(--dim); font-weight:500; margin:4px 0 0; }
+  nav.top { margin-top:8px; } nav.top a { color:var(--blue); text-decoration:none; margin-right:16px; }
+  .steps { display:flex; gap:6px; margin:18px 0 12px; flex-wrap:wrap; }
+  .steps span { flex:1; min-width:96px; text-align:center; font-size:12px; color:var(--dim); border-top:4px solid #2a2a2a; padding-top:6px; }
+  .steps span.on { color:var(--text); border-color:var(--green); } .steps span.done { color:var(--green); border-color:#1f6b40; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h2 { margin:0 0 4px; font-size:20px; } .step-n { color:var(--green); font-size:13px; letter-spacing:.08em; }
+  button { font:700 15px system-ui, "Segoe UI", sans-serif; border:0; border-radius:8px; padding:10px 16px; background:var(--green); color:#000; cursor:pointer; }
+  button.ghost { background:#262626; color:var(--text); } button.warn { background:var(--yellow); }
+  button:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+  .radio-pick { display:flex; gap:14px; align-items:center; border:2px solid var(--green); border-radius:10px; padding:12px 14px; margin-top:10px; background:#0f1f14; }
+  .radio-pick img { width:54px; height:54px; border-radius:10px; }
+  .tag { display:inline-block; padding:0 7px; border-radius:4px; font-size:12px; background:#123d24; color:var(--green); margin-left:6px; }
+  .msg { margin-top:12px; font-weight:500; white-space:pre-wrap; }
+  .ok { color:var(--green); } .warnt { color:var(--yellow); } .bad { color:var(--red); } .dim { color:var(--dim); font-weight:500; }
+  ul.need li, ol li { margin:6px 0; font-weight:500; } label.chk { display:flex; gap:10px; align-items:flex-start; margin-top:12px; font-weight:600; }
+  input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); margin-top:2px; flex:none; }
+  .ver { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:10px; cursor:pointer; }
+  .ver.sel { border-color:var(--green); background:#0f1f14; } .ver b { color:var(--yellow); }
+  progress { width:100%; height:16px; accent-color:var(--green); margin-top:8px; }
+  .log { background:#0a0a0a; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:12px; max-height:220px;
+         overflow:auto; font:500 13px ui-monospace, Consolas, monospace; white-space:pre-wrap; color:#cfcfcf; }
+  .nav { display:flex; justify-content:space-between; margin-top:16px; gap:10px; flex-wrap:wrap; }
+  .foot { display:flex; gap:16px; margin:16px 0 30px; } .foot a { color:var(--dim); font-weight:500; }
+  .box { border-radius:8px; padding:10px 14px; margin-top:12px; font-weight:500; }
+  .box.y { background:#2b2400; border:1px solid #5a4a00; color:var(--yellow); } .box.r { background:#2b0f0f; border:1px solid #5a2020; color:#ffb4b4; }
+  code { background:#262626; padding:1px 5px; border-radius:4px; font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="g">W8CPT-SatRadtel950-Pro</span> Firmware <span class="y">Install</span></h1>
+  <div class="sub">Install or update SatRadtel950 on a Radtel RT-950 Pro, from Chrome or Edge, over the programming cable.</div>
+  <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="#" id="startAgain">↺ Start again</a></nav>
+  <div class="steps" id="steps"></div>
+</header>
+<main>
+  <section class="card" id="card"></section>
+  <div class="foot"><a href="https://github.com/captdonm/SatRadtel950/issues" target="_blank" rel="noopener">Report a problem</a>
+    <a href="#" id="toHelp">My radio does not start: recovery</a></div>
+</main>
+
+<script type="module">
+import { Link, serialPort } from "./link.js";
+import { checkFfw, flashMcu, writeParts, waitForFerrite, helloLayouts, Refused } from "./flash.js";
+
+const STEPS = ["Radio", "Version", "Things you need", "If a problem occurs", "Save your channels", "Install", "Check"];
+const st = { step: 0, port: null, link: null, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function bar() {
+  $("steps").innerHTML = STEPS.map((s, i) => `<span class="${i === st.step ? "on" : i < st.step ? "done" : ""}">${i + 1} ${s}</span>`).join("");
+}
+
+function go(n) { st.step = n; bar(); render(); window.scrollTo(0, 0); }
+const nav = (canNext, nextLabel = "Next") => `<div class="nav">
+  <button class="ghost" id="back" ${st.step === 0 ? "disabled" : ""}>Back</button>
+  ${st.step < STEPS.length - 1 ? `<button id="next" ${canNext ? "" : "disabled"}>${nextLabel}</button>` : ""}</div>`;
+function wire() {
+  $("back")?.addEventListener("click", () => go(st.step - 1));
+  $("next")?.addEventListener("click", () => go(st.step + 1));
+}
+
+// ---- the radio ----
+async function connect() {
+  if (st.link) return st.link;
+  st.port ??= await serialPort();
+  const link = new Link(st.port);
+  await link.start("SatRadtel950 installer");
+  st.link = link;
+  const [layout, data] = helloLayouts(link.hello);
+  st.radio = { version: link.version, build: link.build, layout, data };
+  return link;
+}
+async function dropPort() {
+  try { await st.port?.close(); } catch { /* closed */ }
+  st.port = null; st.link = null;
+}
+const radioLine = (r) => `${r.version.toLowerCase().includes("satradtel") ? "" : "Ferrite "}${r.version} (${r.build} build), storage layout ${r.layout}${r.data !== r.layout ? ` (data in layout ${r.data})` : ""}`;
+
+const VIEWS = [
+  // 1 Radio
+  () => `<div class="step-n">STEP 1 OF 7</div><h2>Radio</h2>
+    <div class="dim">This firmware is for one radio.</div>
+    <div class="radio-pick"><img src="/icon-192.png" alt=""><div><b>Radtel RT-950 Pro</b><span class="tag">Supported</span><br>
+      <span class="dim">Also sold under other names on the same hardware. Not for the RT-950 (non-Pro) or other radios.</span></div></div>
+    <div class="row"><button class="ghost" id="detect">Detect Radio</button><span class="dim">Connect the radio, turn it on, then click Detect Radio.</span></div>
+    <div class="msg" id="detMsg">${st.radio ? `<span class="ok">Found: ${esc(radioLine(st.radio))}</span>` : ""}</div>
+    ${nav(true)}`,
+  // 2 Version
+  () => `<div class="step-n">STEP 2 OF 7</div><h2>Version</h2>
+    <div class="dim">Pick the SatRadtel950 build to install.</div>
+    <div id="vers"><div class="dim" style="margin-top:10px">Looking for builds…</div></div>
+    <div class="row"><button class="ghost" id="pickFile">Use a .ffw file from this computer…</button><input type="file" id="ffw" accept=".ffw" hidden></div>
+    <div class="msg" id="verMsg">${st.file ? fileSummary() : ""}</div>
+    ${nav(!!st.file)}`,
+  // 3 Things you need
+  () => `<div class="step-n">STEP 3 OF 7</div><h2>Things you need</h2>
+    <ul class="need">
+      <li>The radio's <b>programming cable</b> (USB), pushed fully into the radio's side jack.</li>
+      <li><b>Chrome or Edge</b> on a Windows, Mac or Linux computer (phones and Firefox can't reach the cable).</li>
+      <li>The radio <b>charged above 50%</b>. Don't unplug it or turn it off while it installs (about 2 to 3 minutes).</li>
+      <li>The radio already running <b>Ferrite or SatRadtel950</b>. On Radtel's own firmware, first install the official Ferrite with Ferrite Console (it takes the full backup that first install needs).</li>
+      <li><b>Ferrite Console closed</b>, and any other program using the cable: only one can use it at a time.</li>
+    </ul>
+    <label class="chk"><input type="checkbox" id="need" ${st.need ? "checked" : ""}> I have all of these.</label>
+    ${nav(st.need)}`,
+  // 4 If a problem occurs
+  () => `<div class="step-n">STEP 4 OF 7</div><h2>If a problem occurs</h2>
+    <ol>
+      <li><b>The install stops part way</b> (cable pulled, computer asleep): the radio waits in its bootloader with a blank or "update" screen.
+        Plug back in and click <b>Install</b> again: it starts over and finishes.</li>
+      <li><b>The radio won't start, or shows "Firmware Error!"</b>: turn it off, hold the <b>bottom two side buttons</b> and turn it on.
+        That opens the bootloader. Then click <b>Install</b> here again, or install the official Ferrite with Ferrite Console.</li>
+      <li><b>Back to the official Ferrite</b> at any time: Ferrite Console › Firmware › Install.</li>
+      <li><b>Back to Radtel's firmware</b>: Ferrite Console's restore, with the backup you made when you first installed Ferrite.</li>
+    </ol>
+    <div class="box y">The radio's calibration is never written by this page, by Ferrite Console or by the bootloader.</div>
+    <label class="chk"><input type="checkbox" id="readHelp" ${st.readHelp ? "checked" : ""}> I've read this.</label>
+    ${nav(st.readHelp)}`,
+  // 5 Save your channels
+  () => `<div class="step-n">STEP 5 OF 7</div><h2>Save your channels</h2>
+    <div class="dim">The firmware is replaced; your channels, settings and satellites stay where they are. Make a backup anyway.</div>
+    <ol>
+      <li>Open <b>Ferrite Console</b>, connect, and choose <b>Backup</b>. Keep the file (for example in <code>Desktop\\satradtelCodeplugs</code>).</li>
+      <li><b>Close Ferrite Console</b> before going on.</li>
+    </ol>
+    <label class="chk"><input type="checkbox" id="backed" ${st.backed ? "checked" : ""}> I have a backup of this radio.</label>
+    ${nav(st.backed)}`,
+  // 6 Install
+  () => `<div class="step-n">STEP 6 OF 7</div><h2>Install</h2>
+    <div class="msg">${st.file ? fileSummary() : ""}</div>
+    <div class="row"><button id="install" ${st.done ? "disabled" : ""}>Install ${esc(st.file?.version || "")}</button>
+      <button class="ghost" id="partsAgain" hidden>Write the parts again</button></div>
+    <div class="dim" id="phase" style="margin-top:12px"></div>
+    <progress id="prog" value="0" max="1" hidden></progress>
+    <div class="log" id="log" hidden></div>
+    ${nav(st.done, "Check")}`,
+  // 7 Check
+  () => `<div class="step-n">STEP 7 OF 7</div><h2>Check</h2>
+    <div class="dim">The radio restarted. Check that it runs the build you installed.</div>
+    <div class="row"><button id="check">Check the radio</button></div>
+    <div class="msg" id="chkMsg"></div>
+    <div class="row"><a href="/"><button class="ghost">🛰️ Load SatTrakR satellites</button></a></div>
+    ${nav(false)}`,
+];
+
+function fileSummary() {
+  const f = st.file;
+  const parts = f.parts.map((p) => p.name).join(", ");
+  return `<span class="ok">✓ ${esc(st.fileName)}: SatRadtel950 ${esc(f.version)}, build ${esc(f.build)} (${esc(f.kind)}, layout ${f.layout}), `
+    + `${(f.btf.length / 1024).toFixed(0)} KB firmware + ${f.parts.length} parts (${esc(parts)}). Checked: every file's SHA-256, `
+    + `the image's model tags, size and build, every part's header and target.</span>`
+    + (f.signed ? "" : `\n<span class="dim">Unsigned: a SatRadtel950 build (official Ferrite releases are signed; install those with Ferrite Console).</span>`);
+}
+
+async function useFile(buf, name) {
+  const m = $("verMsg");
+  try {
+    m.className = "msg dim"; m.textContent = `Checking ${name}…`;
+    st.file = await checkFfw(buf);
+    st.fileName = name;
+    render();
+  } catch (e) {
+    st.file = null;
+    m.className = "msg bad";
+    m.textContent = `Not installed: ${name} was refused:\n• ${(e.problems || [e.message]).join("\n• ")}`;
+    $("next").disabled = true;
+  }
+}
+
+async function listVersions() {
+  const box = $("vers");
+  let list = [];
+  try { const r = await fetch("/firmware/releases.json", { cache: "no-store" }); if (r.ok) list = (await r.json()).releases || []; } catch { /* none */ }
+  if (!list.length) { box.innerHTML = '<div class="dim" style="margin-top:10px">No builds published on this site yet: use a .ffw file from this computer.</div>'; return; }
+  box.innerHTML = "";
+  list.forEach((v, i) => {
+    const d = document.createElement("div");
+    d.className = "ver" + (st.fileName === v.file ? " sel" : "");
+    d.innerHTML = `<b>${esc(v.version)}</b> ${i === 0 ? '<span class="tag">Newest</span>' : ""} <span class="dim">build ${esc(v.build)} · ${esc(v.date || "")}</span>
+      ${v.notes ? `<div class="dim">${esc(v.notes)}</div>` : ""}`;
+    d.onclick = async () => {
+      $("verMsg").className = "msg dim"; $("verMsg").textContent = `Downloading ${v.file}…`;
+      try {
+        const r = await fetch(`/firmware/${encodeURIComponent(v.file)}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        await useFile(await r.arrayBuffer(), v.file);
+      } catch (e) { $("verMsg").className = "msg bad"; $("verMsg").textContent = `Couldn't download ${v.file}: ${e.message}`; }
+    };
+    box.appendChild(d);
+  });
+}
+
+function log(line) { const l = $("log"); l.hidden = false; l.textContent += line + "\n"; l.scrollTop = l.scrollHeight; }
+function phase(t, cls = "dim") { $("phase").className = cls; $("phase").textContent = t; }
+function prog(done, total) { const p = $("prog"); p.hidden = false; p.max = total; p.value = done; }
+
+async function install() {
+  $("install").disabled = true; $("back").disabled = true;
+  const f = st.file;
+  try {
+    phase("Connecting to the radio…");
+    const link = await connect();
+    log(`Radio: ${radioLine(st.radio)}`);
+    if (st.radio.layout !== f.layout || st.radio.data !== f.layout) {
+      throw new Refused([`the radio stores layout ${st.radio.layout} (data in ${st.radio.data}); this build uses layout ${f.layout}. `
+        + "A change of layout moves the data: install this one with Ferrite Console."]);
+    }
+    phase("Step 1 of 2: the firmware, through the radio's bootloader. Don't unplug the radio.");
+    await flashMcu(st.port, f.btf, log, prog);
+    st.link = null;
+    await partsStep();
+  } catch (e) {
+    phase(`Stopped: ${e.problems ? e.problems.join("; ") : e.message}`, "bad");
+    log(`Stopped: ${e.message}`);
+    $("install").disabled = false; $("back").disabled = false;
+  }
+}
+
+async function partsStep() {
+  const f = st.file;
+  $("partsAgain").hidden = true;
+  try {
+    phase("Step 2 of 2: waiting for the new firmware to start, then its parts (texts, logo, fonts) over the cable…");
+    const link = await waitForFerrite(st.port, 45, log);
+    st.link = link;
+    log(`Running: ${link.version}`);
+    $("prog").value = 0;
+    await writeParts(link, link.hello, f.parts, f.layout, log, prog);
+    st.link = null;
+    st.done = true;
+    phase("✓ Installed. The radio restarts once more with its new parts.", "ok");
+    $("next").disabled = false; $("back").disabled = false;
+  } catch (e) {
+    phase(`The firmware is in; its parts aren't yet: ${e.problems ? e.problems.join("; ") : e.message}`, "warnt");
+    log(`Parts: ${e.message}`);
+    $("partsAgain").hidden = false; $("back").disabled = false;
+  }
+}
+
+async function check() {
+  const m = $("chkMsg");
+  try {
+    m.className = "msg dim"; m.textContent = "Connecting…";
+    st.link = null;
+    const link = await waitForFerrite(st.port ?? (st.port = await serialPort()), 30, () => {});
+    st.link = link;
+    const [layout, data] = helloLayouts(link.hello);
+    st.radio = { version: link.version, build: link.build, layout, data };
+    const v = link.version.replace(/^v/, "");
+    const same = st.file && (v === st.file.version || v.startsWith(st.file.version + " "));
+    m.className = same ? "msg ok" : "msg warnt";
+    m.textContent = (same ? "✓ The radio runs the version you installed:\n" : "The radio answered, but its version isn't the one installed:\n")
+      + `${radioLine(st.radio)}${st.file ? `\nInstalled: ${st.file.version}, build ${st.file.build}` : ""}`;
+  } catch (e) { m.className = "msg bad"; m.textContent = `No answer: ${e.message}`; }
+}
+
+function render() {
+  $("card").innerHTML = VIEWS[st.step]();
+  wire();
+  if (st.step === 0) $("detect").onclick = async () => {
+    const m = $("detMsg");
+    try {
+      m.className = "msg dim"; m.textContent = "Connecting…";
+      await dropPort();
+      await connect();
+      m.className = "msg ok"; m.textContent = `Found: ${radioLine(st.radio)}`;
+    } catch (e) {
+      await dropPort();
+      m.className = "msg bad";
+      m.textContent = `No Ferrite radio answered (${e.message}).\nIs it on, on Ferrite or SatRadtel950 firmware, with the cable pushed fully in? `
+        + "A radio on Radtel's firmware: install the official Ferrite with Ferrite Console first.";
+    }
+  };
+  if (st.step === 1) {
+    listVersions();
+    $("pickFile").onclick = () => $("ffw").click();
+    $("ffw").onchange = async (e) => { const f = e.target.files[0]; if (f) await useFile(await f.arrayBuffer(), f.name); };
+  }
+  if (st.step === 2) $("need").onchange = (e) => { st.need = e.target.checked; $("next").disabled = !st.need; };
+  if (st.step === 3) $("readHelp").onchange = (e) => { st.readHelp = e.target.checked; $("next").disabled = !st.readHelp; };
+  if (st.step === 4) $("backed").onchange = (e) => { st.backed = e.target.checked; $("next").disabled = !st.backed; };
+  if (st.step === 5) { $("install").onclick = install; $("partsAgain").onclick = partsStep; }
+  if (st.step === 6) $("check").onclick = check;
+}
+
+$("startAgain").onclick = async (e) => { e.preventDefault(); await dropPort(); Object.assign(st, { step: 0, radio: null, file: null, fileName: "", need: false, readHelp: false, backed: false, done: false }); go(0); };
+$("toHelp").onclick = (e) => { e.preventDefault(); go(3); };
+if (!("serial" in navigator)) {
+  document.querySelector("header .sub").insertAdjacentHTML("afterend", '<div class="box r">This browser can\'t reach a USB cable. Open this page in Chrome or Edge on a computer.</div>');
+}
+bar(); render();
+</script>
+</body>
+</html>

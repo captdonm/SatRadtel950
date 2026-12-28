@@ -1,7 +1,7 @@
 {
   "source": "W8CPT-SatTrakR satellite list. The SatTrakR app and other programs or AIs read this file.",
-  "updated": "2026-12-27",
-  "count": 82,
+  "updated": "2026-12-28",
+  "count": 83,
   "notes": "downlink_mhz = what you hear from the satellite, uplink_mhz = what you transmit to it, in MHz. null = none or unknown. Orbit data (TLEs) is NOT in this file: get it from CelesTrak or PE0SAT using norad_ids (or search_names when norad_ids is empty). Status changes often, so verify against https://status.amsat.org/ before relying on a satellite. on_by_default says whether the SatTrakR app switches the satellite on for a new user. mode = what the satellite does, in plain words. active = whether it is on all the time, on a schedule, or sometimes; \"Unknown, check status.amsat.org\" means that has not been confirmed. details = optional long description (up to 3000 characters). When a satellite has one, its pass page shows a \"Tap here to read all\" link that opens it in a window, and web links in it can be tapped.",
   "how_to_edit": "Add a satellite: copy a block, give it a new unique key, set name, group (FM Voice, SSTV, Linear/SSB, APRS, Data, TEVEL2 Group, Weather (receive only), Decommissioned (no signal) or Other (all keps)), downlink_mhz, uplink_mhz, norad_ids, search_names (UPPER CASE names as they appear in the orbit files), on_by_default and note. Remove a satellite from the app: add \"remove\": true to its block (do not just delete the block). Then raise count, set updated to today and publish the file.",
   "satellites": [
@@ -799,9 +799,28 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": null,
-      "mode": "Linear transponder (SSB/CW), alternates between mode A and mode B",
-      "active": "Scheduled: the mode changes on a timer; check AMSAT for the current mode"
+      "note": "Mode B: uplink 432.125-432.175 MHz LSB, downlink 145.925-145.975 MHz USB (inverting). Mode A is the separate AO-7 (A) entry. Only works in sunlight (no working battery), so it goes silent in eclipse.",
+      "mode": "Linear transponder (SSB/CW), Mode B (U/v, inverting). A 24-hour on-board timer switches between Mode A and Mode B",
+      "active": "Mode changes every 24 hours (in continuous sunlight); check https://www.amsat.org/status/ for the current mode"
+    },
+    {
+      "key": "AO-7A",
+      "name": "AO-7 (A)",
+      "group": "Linear/SSB",
+      "downlink_mhz": 29.45,
+      "uplink_mhz": 145.9,
+      "norad_ids": [
+        7530
+      ],
+      "search_names": [
+        "AO-07",
+        "AO-7"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Mode A: uplink 145.850-145.950 MHz USB/CW, downlink 29.400-29.500 MHz USB/CW (V/a, non-inverting). Mode B is the separate AO-7 (B) entry. The 10-meter downlink needs a 29 MHz receiver. Only works in sunlight (no working battery), so it goes silent in eclipse.",
+      "mode": "Linear transponder (SSB/CW), Mode A (V/a, non-inverting). A 24-hour on-board timer switches between Mode A and Mode B",
+      "active": "Mode changes every 24 hours (in continuous sunlight); check https://www.amsat.org/status/ for the current mode"
     },
     {
       "key": "FO-29",
