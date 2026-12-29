@@ -321,6 +321,7 @@ function chips() {
     c.className = "chip" + (satMap && satMap.sel === s ? " on" : "");
     const age = S.ageDays(s);
     c.innerHTML = `<span class="d"></span>${esc(s.name)}${s.aka.length ? ` <span class="dim">(${esc(s.aka[0])})</span>` : ""}`
+      + ` <span class="dim">· NORAD ${s.norad}</span>`
       + ` <span class="${age > 7 ? "warn" : "dim"}" title="TLE age">· ${age.toFixed(1)} d</span>`;
     c.onclick = () => satMap?.pick(s);
     box.appendChild(c);
@@ -345,7 +346,7 @@ function drawPasses() {
     const tr = document.createElement("tr");
     if (p.sat === satMap.sel) tr.className = "sel";
     const age = S.ageDays(p.sat);
-    tr.innerHTML = `<td>${esc(p.sat.name)}${p.sat.aka.length ? ` <span class="dim">(${esc(p.sat.aka[0])})</span>` : ""}<br><span class="${age > 7 ? "warn" : "dim"}">TLE ${age.toFixed(1)} days old</span></td>
+    tr.innerHTML = `<td>${esc(p.sat.name)}${p.sat.aka.length ? ` <span class="dim">(${esc(p.sat.aka[0])})</span>` : ""}<br><span class="dim">NORAD ${p.sat.norad}</span> · <span class="${age > 7 ? "warn" : "dim"}">TLE ${age.toFixed(1)} days old</span></td>
       <td>${p.now ? '<span class="live">overhead now</span>' : fmtTime(p.aos)} <span class="dim">${compass(p.aosAz)}</span></td>
       <td>${Math.round(p.maxEl)}° <span class="dim">${fmtTime(p.maxAt).split(" ").slice(1).join(" ")}</span></td>
       <td>${fmtTime(p.los).split(" ").slice(1).join(" ")} <span class="dim">${compass(p.losAz)}</span></td>
