@@ -27,6 +27,34 @@ pub const WORDMARK: &[u8] = b"Space Odyssey";
 pub const WORDMARK2: &[u8] = b"950";
 pub const SHORT_NAME: &[u8] = b"ODYSSEY950";
 
+/// W8CPT-SpaceOdyssey950's logo (tools/odyssey_logo.py): the operator green, the Yagi's elements, the satellite's
+/// panels and its signal blue, over the boot screen's ground; then the stars, the satellite's body and the HT
+/// (black, edged light, its screen white) as fills. 112 px square, where Ferrite's logo stood.
+const ODY_GREEN: u16 = 0x3EF0; // #3DDC84, SatTrakR's green
+const ODY_BLUE: u16 = 0x547F;
+/// Stars, the satellite's body and the HT, in the logo's 120-unit box (tools/odyssey_logo.py's STARS, SAT_BODY, HT).
+const ODY_STARS: [(i32, i32); 13] = [(8, 10), (24, 28), (58, 8), (72, 22), (10, 46), (66, 50), (110, 58), (100, 84), (14, 100), (86, 10), (36, 12), (62, 92), (90, 104)];
+const ODY_SAT: (i32, i32, i32, i32) = (96, 12, 10, 10);
+const ODY_HT: (i32, i32, i32, i32) = (12, 64, 9, 18);
+
+fn odyssey_logo(lcd: &mut dyn Panel) {
+    use crate::odyssey_logo::{ODYSSEY_ACCENT, ODYSSEY_BODY};
+    let (x0, y0) = (LOGO_X, LOGO_Y);
+    let s = |v: i32| (v * 112 + 60) / 120;
+    lcd.mask4(x0, y0, &ODYSSEY_BODY, ODY_GREEN, Some((&ODYSSEY_ACCENT, ODY_BLUE)), BG);
+    for (x, y) in ODY_STARS {
+        lcd.fill(x0 + x * 112 / 120, y0 + y * 112 / 120, 2, 2, TEXT);
+    }
+    let (x, y, w, h) = ODY_SAT;
+    lcd.fill(x0 + x * 112 / 120, y0 + y * 112 / 120, w * 112 / 120, h * 112 / 120, TEXT);
+    let (x, y, w, h) = (x0 + s(ODY_HT.0), y0 + s(ODY_HT.1), s(ODY_HT.2), s(ODY_HT.3));
+    lcd.fill(x + w / 2 - 1, y - 7, 1, 7, SUB); // its antenna
+    lcd.fill(x + w / 2, y - 7, 1, 7, 0x2945);
+    lcd.fill(x, y, w, h, SUB); // edged light
+    lcd.fill(x + 1, y + 1, w - 2, h - 2, 0x1082); // black
+    lcd.fill(x + 2, y + 2, w - 4, 5, TEXT); // its screen
+}
+
 /// The name on two lines: "Space Odyssey" big, "950" under it, where Ferrite's wordmark stood.
 fn draw_name(lcd: &mut dyn Panel) {
     lcd.text4_aligned(W / 2, NAME_BASE - 26, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
@@ -279,6 +307,7 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
 /// (UPD-23); the wordmark alone otherwise.
 #[inline(never)]
 fn still_logo(lcd: &mut dyn Panel) {
+    odyssey_logo(lcd);
     if false && crate::logo::present() { // W8CPT-SpaceOdyssey950: no Ferrite logo (TRADEMARKS.md)
         let bg = map_bg(BG);
         let (ring, wind) = (ink_on(map(SUB), bg), ink_on(map(BLUE), bg));
@@ -299,14 +328,11 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
     }
     if full {
         lcd.fill(0, 0, W, H, BG);
-        if let Some(t) = t {
-            anim(lcd, t);
-        } else {
-            still_logo(lcd);
-        }
+        let _ = t; // (no animation: the logo and the name from the first frame)
+        still_logo(lcd);
         draw_name(lcd);
         let mut ed = Buf::<48>::new();
-        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, fit(edition_line(&mut ed, b.version), &BODY, W - 24), &BODY, SUB, BG);
+        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, fit(edition_line(&mut ed, b.version), &BODY, W - 16), &BODY, SUB, BG);
         if let Some(l) = b.line {
             lcd.text4_aligned(W / 2, LINE_BASE, Align::Center, crate::widgets::fit_name(l, &TITLE, COL), &TITLE, TEXT, BG);
         }
