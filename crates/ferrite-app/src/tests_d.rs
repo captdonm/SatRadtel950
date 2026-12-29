@@ -735,6 +735,49 @@ fn power_on_reset_before_the_pin() {
     assert_eq!(t.app.screen(), Screen::Home);
 }
 
+/// KEY-12 (ferrite#893): the RM-08 has no ◀, so where setup has you type its EXIT deletes, the hint bar saying so,
+/// and with nothing left it goes back as before. The RT-950's BACK never deletes there: ◀ does.
+#[test]
+fn exit_deletes_where_setup_types() {
+    let hint = |t: &T| t.app.screen().hints(&t.app).as_slice().iter().any(|h| h.1 == "Delete");
+    let mut t = T::new();
+    t.app.set.set_callsign(b"VA7");
+    menu0(&mut t, &[8, 6, 1]); // the callsign's page alone
+    assert!(matches!(t.app.screen(), Screen::Setup(Setup { page: 1, .. })));
+    if !crate::UD_ONLY {
+        assert!(!hint(&t));
+        t.tap(Key::Left);
+        assert_eq!(t.app.callsign(), b"VA");
+        t.tap(Key::Exit);
+        assert_eq!(t.app.callsign(), b"VA", "BACK leaves");
+        assert_eq!(t.app.screen(), Screen::Group(Group { g: 8, sub: 6, row: 0 }));
+        return;
+    }
+    for left in [&b"VA"[..], b"V", b""] {
+        assert!(hint(&t));
+        t.tap(Key::Exit);
+        assert_eq!(t.app.callsign(), left);
+        assert!(matches!(t.app.screen(), Screen::Setup(_)), "still typing");
+    }
+    assert!(!hint(&t));
+    t.tap(Key::Exit);
+    assert_eq!(t.app.screen(), Screen::Group(Group { g: 8, sub: 6, row: 0 }), "nothing left: EXIT goes back");
+    // the owner card: the line with the focus
+    t.app.set.set_owner_line(0, b"AB");
+    t.app.set.set_owner_line(1, b"CD");
+    t.app.go_home();
+    menu0(&mut t, &[9, 7, 1]);
+    for _ in 0..3 {
+        t.tap(Key::Menu);
+    }
+    t.tap(Key::Down);
+    t.tap(Key::Exit);
+    assert_eq!((t.app.set.owner_line(0).as_bytes(), t.app.set.owner_line(1).as_bytes()), (&b"AB"[..], &b"C"[..]));
+    t.tap(Key::Exit);
+    t.tap(Key::Exit);
+    assert!(matches!(t.app.screen(), Screen::Setup(Setup { page: 2, .. })), "an empty line: the page before");
+}
+
 /// SETUP-11: setup page 4 writes the owner card (lower case, digits, '@' by multi-tap: KEY-12); MENU 0 7 3 3
 /// turns the boot screen to it (D13), and back to the logo with #.
 #[test]
@@ -890,6 +933,28 @@ fn pin_change_and_off() {
     assert_eq!(t.app.settings().pin_mode, 1, "not off until the PIN is right");
     typ(&mut t, &[4, 3, 2, 1]);
     assert_eq!(t.app.settings().pin_mode, 0);
+}
+
+/// EDIT-4: \* puts back the channel it was, whatever its number (4,000 of them, CHAN-1): the undo record kept 10 bits,
+/// so a change undone on number 3456 was saved to 384, over whatever was there, with other tones' bits set.
+#[test]
+fn undo_keeps_a_high_channel_number() {
+    let mut t = T::new();
+    let st = store();
+    let z = (0..16).find(|&z| st.zone_at(z, 0).is_some_and(|c| !c.is_hf())).unwrap();
+    t.app.set_channel(0, z, 0, &st);
+    let ch = t.app.slots[0].ch.as_mut().unwrap();
+    ch.num = 3456;
+    let was = *ch;
+    t.open(Dest::Tones);
+    t.tap(Key::Down); // from TX to the end tone
+    t.knob(6);
+    assert_eq!(t.app.slot(0).ch.unwrap().end_tone(), 6);
+    while t.app.pop_write().is_some() {}
+    t.tap(Key::Star);
+    let c = t.app.slot(0).ch.unwrap();
+    assert_eq!((c.num, c.tones, c.flags), (3456, was.tones, was.flags));
+    assert!(matches!(t.app.pop_write(), Some(crate::chan::ChanWrite::Put { ch, from: None }) if ch.num == 3456), "saved where it was");
 }
 
 /// Decision 86: on a channel the tone picker goes on to the channel's end tone and tail; the knob sets them, the

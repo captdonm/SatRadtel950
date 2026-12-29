@@ -9,7 +9,6 @@ use crate::screens::Cx;
 use crate::chan::ChannelStore;
 use crate::slot::{self, card_tone, mode_chip, shift_chip, shift_text};
 use crate::App;
-use ferrite_core::freq::Freq10;
 use ferrite_core::msg::{LiveAll, SLOTS};
 use ferrite_ui::canvas;
 use ferrite_ui::panel::Panel;
@@ -58,10 +57,13 @@ pub(crate) fn uncover(app: &mut App, lcd: &mut impl Panel, (x, y, bw, bh): (i32,
     }
     let a = app.active;
     let mut above = y; // the box's rows not yet covered by a card or a gap
+    // (night red's active card has its second line in the gaps: `render` draws it, its rows aren't blanked first)
+    let line = (ferrite_ui::theme::get() == ferrite_ui::theme::NIGHT_RED && card_kind(app, a) != 3) as i32;
     for s in 0..SLOTS as u8 {
         let (cy, ch) = card(s, a);
         // the gap above this card, inside the box: the background it was before the box
-        let (g0, g1) = (above.max(y), cy.min(y + bh));
+        let on = line * (s == a) as i32;
+        let (g0, g1) = (above.max(y), (cy - on).min(y + bh));
         if g1 > g0 {
             lcd.fill(x, g0, bw, g1 - g0, BG);
         }
@@ -74,7 +76,7 @@ pub(crate) fn uncover(app: &mut App, lcd: &mut impl Panel, (x, y, bw, bh): (i32,
                 app.drawn.hash[r + p] = 0;
             }
         }
-        above = above.max(cy + ch);
+        above = above.max(cy + ch + on);
     }
     if above < y + bh {
         lcd.fill(x, above, bw, y + bh - above, BG); // below the last card
@@ -91,6 +93,7 @@ pub(crate) fn uncover(app: &mut App, lcd: &mut impl Panel, (x, y, bw, bh): (i32,
 
 /// BCR-26.9 (ferrite#178): on a channel with a name (as 0 2 4 shows it), the name goes beside the frequency, at the
 /// right (the SNR's place on the large card, the stereo tag's on the small one); the frequency stays large.
+#[inline(never)]
 fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32, big: bool, name: &Buf<16>) {
     let p = s as usize;
     let f = (app.tuned_freq(s) / 1000) as u16;
@@ -110,25 +113,25 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
         // The frequency row: MHz at 28 px, the stereo tag and SNR at the right; on a named channel the name in
         // the SNR's place (BCR-26.9).
         if app.dirty(R_FREQ + p, Mix::new().n(f as u32 | (stereo as u32) << 16).b(snr_t.as_bytes()).b(nb).get()) {
-            canvas::banded(lcd, 14, y + 26, 212, 35, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 26, 212, 35, SURFACE, move |lcd| {
                 let x2 = 15 + lcd.text4_rows(15, y + 56, fb.as_bytes(), &DIG_28, TEXT, SURFACE, y + 26, y + 61);
                 lcd.text4(x2 + 5, y + 56, b"MHz", &UI_12B, SUB, SURFACE);
                 if stereo {
                     w::tag(lcd, 226, y + 28, b"STEREO", SUB, SURFACE);
                 }
                 if nb.is_empty() {
-                    w::field(lcd, 140, 86, y + 44, y + 61, y + 57, snr_t.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+                    w::field(lcd, 140, 86, y + 44, y + 61, y + 56, snr_t.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
                 } else {
                     // BCR-26.9: right after "MHz" (21 px) and a gap, to the card's edge; cut to fit
                     let x = x2 + 5 + 21 + 10;
                     let wd = 226 - x;
-                    w::field(lcd, x, wd, y + 44, y + 61, y + 57, w::fit(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
+                    w::field(lcd, x, wd, y + 44, y + 61, y + 57, w::cut_ok(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
                 }
             });
         }
         // Three lines of RDS: 64 characters wrap into them.
         if app.dirty(R_INFO + p, Mix::new().b(text).n(is_rt as u32 | (tc as u32) << 1).get()) {
-            canvas::banded(lcd, 14, y + 62, 212, 45, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 62, 212, 45, SURFACE, move |lcd| {
                 if text.is_empty() {
                     w::field(lcd, 15, 211, y + 62, y + 80, y + 76, b"No RDS", const { &w::st(&UI_12, DIM, SURFACE, Align::Left) });
                 } else if is_rt {
@@ -148,12 +151,12 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
     } else {
         app.drawn.meter[p] = None;
         if app.dirty(R_FREQ + p, Mix::new().n(f as u32 | (stereo as u32) << 16).b(nb).get()) {
-            canvas::banded(lcd, 14, y + 25, 212, 25, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 25, 212, 25, SURFACE, move |lcd| {
                 if nb.is_empty() {
                     let x2 = 15 + lcd.text4_rows(15, y + 45, fb.as_bytes(), &DIG_26, TEXT, SURFACE, y + 25, y + 50);
                     lcd.text4(x2 + 5, y + 45, b"MHz", &UI_12B, SUB, SURFACE);
                     if stereo {
-                        w::tag(lcd, 226, y + 30, b"STEREO", SUB, SURFACE);
+                        w::tag(lcd, 226, y + 33, b"STEREO", SUB, SURFACE);
                     }
                 } else {
                     // BCR-26.9: the frequency large, the name at its right in the stereo tag's place
@@ -161,14 +164,14 @@ fn bcast_card(app: &mut App, lcd: &mut impl Panel, live: &LiveAll, s: u8, y: i32
                     lcd.text4(x2 + 5, y + 45, b"MHz", &UI_12B, SUB, SURFACE);
                     let x = x2 + 5 + 21 + 10;
                     let wd = 226 - x;
-                    w::field(lcd, x, wd, y + 25, y + 50, y + 45, w::fit(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
+                    w::field(lcd, x, wd, y + 25, y + 50, y + 45, w::cut_ok(nb, &UI_15B, wd), const { &w::st(&UI_15B, TEXT, SURFACE, Align::Right) });
                 }
             });
         }
         // One line: as much of the text as fits.
         if app.dirty(R_SUB + p, Mix::new().b(text).n(tc as u32).get()) {
-            canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, |lcd| {
-                w::field(lcd, 15, 211, y + 51, y + 65, y + 61, w::fit(text, &UI_12, 211), &w::st(&UI_12, tc, SURFACE, Align::Left));
+            canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, move |lcd| {
+                w::field(lcd, 15, 211, y + 51, y + 65, y + 61, w::fit_name(text, &UI_12, 211), &w::st(&UI_12, tc, SURFACE, Align::Left));
             });
         }
     }
@@ -206,7 +209,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
             (hr, hw) = (Buf::new(), 0);
         }
         if app.dirty(R_FREQ + p, Mix::new().h(&f).h(&cnt).h(&hr).get()) {
-            canvas::banded(lcd, 14, y + 26, 212, 25, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 26, 212, 25, SURFACE, move |lcd| {
                 lcd.text4_rows(15, y + 47, fb.as_bytes(), &DIG_26, TEXT, SURFACE, y + 26, y + 51);
                 w::field(lcd, 226 - hw - cw, cw, y + 34, y + 51, y + 47, cnt.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Left) });
                 w::field(lcd, 226 - hw, hw, y + 34, y + 51, y + 47, hr.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
@@ -227,7 +230,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         // KISS its frames; Tracker its interval and position source (APRS-29.2: no stations, it decodes nothing)
         let first = if kiss || tracker { k.line.as_bytes() } else { app.nothing_heard(data).as_bytes() };
         if app.dirty(R_INFO + p, Mix::new().all(&k.rows[..2]).h(&k.rows_n.min(2)).h(&mt).h(&first).get()) {
-            canvas::banded(lcd, 14, y + 52, 212, 34, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 52, 212, 34, SURFACE, move |lcd| {
                 if k.rows_n == 0 || kiss || tracker {
                     w::field(lcd, 15, 211, y + 52, y + 69, y + 65, first, const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                 } else {
@@ -236,7 +239,7 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
                 if msg {
                     w::field(lcd, 15, 18, y + 69, y + 86, y + 82, b"", const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
                     w::envelope(lcd, 15, y + 73, VIOLET);
-                    w::field(lcd, 33, 193, y + 69, y + 86, y + 82, w::fit(mt.as_bytes(), &UI_12, 193), const { &w::st(&UI_12, VIOLET, SURFACE, Align::Left) });
+                    w::field(lcd, 33, 193, y + 69, y + 86, y + 82, w::cut_ok(mt.as_bytes(), &UI_12, 193), const { &w::st(&UI_12, VIOLET, SURFACE, Align::Left) });
                 } else if k.rows_n > 1 && !kiss && !tracker {
                     station_row(lcd, y + 69, &k.rows[1], false);
                 }
@@ -255,11 +258,11 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
         // APRS-17.2.1, APRS-17.2.5: the beacon row, "no fix" in amber left of the power without a position.
         let bc = if k.bottom_warn { AMBER } else { SUB };
         if app.dirty(R_SUB + p, Mix::new().h(&ft).h(&fc).h(&row3).h(&k.bottom).h(&bc).h(&k.fix_note).h(&k.power).get()) {
-            canvas::banded(lcd, 14, y + 86, 212, 34, SURFACE, |lcd| {
+            canvas::banded(lcd, 14, y + 86, 212, 34, SURFACE, move |lcd| {
                 match &row3 {
                     Some(r) => station_row(lcd, y + 86, r, false),
                     None => {
-                        w::field(lcd, 15, 211, y + 86, y + 103, y + 99, w::fit(ft, &UI_12, 211), &w::st(&UI_12, fc, SURFACE, Align::Left));
+                        w::field(lcd, 15, 211, y + 86, y + 103, y + 99, w::cut_ok(ft, &UI_12, 211), &w::st(&UI_12, fc, SURFACE, Align::Left));
                     }
                 }
                 bottom_row(lcd, y + 103, k.bottom.as_bytes(), bc, k.fix_note, k.power);
@@ -296,14 +299,14 @@ fn aprs_card(app: &mut App, lcd: &mut impl Panel, data: &dyn Data, s: u8, y: i32
             });
         }
         if app.dirty(R_SUB + p, Mix::new().h(&k.line).h(&lc).h(&pw).h(&pc).get()) {
-            ferrite_ui::canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, |lcd| {
+            ferrite_ui::canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, move |lcd| {
                 let lw = 211 - pw_w - 8;
                 // "Last " goes before the station's age would be clipped beside a countdown
                 let mut l = k.line.as_bytes();
                 if text4_width(l, &UI_12) > lw {
                     l = l.strip_prefix(b"Last ").unwrap_or(l);
                 }
-                w::field(lcd, 15, lw, y + 51, y + 65, y + 61, w::fit(l, &UI_12, lw), &w::st(&UI_12, lc, SURFACE, Align::Left));
+                w::field(lcd, 15, lw, y + 51, y + 65, y + 61, w::cut_ok(l, &UI_12, lw), &w::st(&UI_12, lc, SURFACE, Align::Left));
                 w::field(lcd, 226 - pw_w, pw_w, y + 51, y + 65, y + 61, pw, &w::st(&UI_12, pc, SURFACE, Align::Right));
             });
         }
@@ -317,7 +320,7 @@ fn station_row(lcd: &mut impl Panel, y0: i32, r: &crate::aprs_card::Row, newest:
     let b = y0 + 13;
     w::field(lcd, 15, 85, y0, y0 + 17, b, w::fit(r.call.as_bytes(), f, 80), &w::st(f, c, SURFACE, Align::Left));
     w::field(lcd, 100, 52, y0, y0 + 17, b, r.age.as_bytes(), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
-    w::field(lcd, 152, 74, y0, y0 + 17, b, w::fit(r.right.as_bytes(), &UI_12, 74), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
+    w::field(lcd, 152, 74, y0, y0 + 17, b, w::cut_ok(r.right.as_bytes(), &UI_12, 74), const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
 }
 
 /// APRS-17.2.1, APRS-17.2.5: the large APRS card's beacon row: the beacon's state, "no fix" (amber) without a
@@ -329,7 +332,7 @@ fn bottom_row(lcd: &mut impl Panel, y0: i32, t: &[u8], c: u16, fix_note: bool, p
     let nb: &[u8] = if fix_note { b"no fix" } else { b"" };
     let nw = text4_width(nb, &UI_12);
     let lw = 211 - pw_w - nw - 16;
-    w::field(lcd, 15, lw, y0, y0 + 17, b, w::fit(t, &UI_12, lw), &w::st(&UI_12, c, SURFACE, Align::Left));
+    w::field(lcd, 15, lw, y0, y0 + 17, b, w::cut_ok(t, &UI_12, lw), &w::st(&UI_12, c, SURFACE, Align::Left));
     w::field(lcd, 15 + lw, 211 - lw - pw_w - 8, y0, y0 + 17, b, nb, const { &w::st(&UI_12, AMBER, SURFACE, Align::Right) });
     w::field(lcd, 226 - pw_w, pw_w, y0, y0 + 17, b, pw, const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });
 }
@@ -365,6 +368,7 @@ pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl Channel
         lcd.fill(0, y, 6, h, BG);
         lcd.fill(234, y, 6, h, BG);
     };
+    let mut whole = false; // a card was drawn whole
     for s in order {
         let t0 = ferrite_ui::prof::now();
         let p = s as usize;
@@ -390,6 +394,7 @@ pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl Channel
                 (app.drawn.hash, app.drawn.meter, app.drawn.card) = (hash0, meter0, card0);
                 draw_card(app, b, cx, s);
             });
+            whole = true;
         }
         if gaps && s == a {
             gap(lcd, s);
@@ -400,11 +405,17 @@ pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl Channel
         let (y, h) = card(SLOTS as u8 - 1, a);
         lcd.fill(0, y + h, 240, 300 - y - h, BG);
     }
+    // DISP-18: night red's active card has a heavier outline, its second line in the gaps: over them, once they are drawn
+    if whole && ferrite_ui::theme::get() == ferrite_ui::theme::NIGHT_RED && card_kind(app, a) != 3 {
+        app.drawn.hash[R_FRAME + a as usize] = 1; // (the card itself is drawn: its border alone)
+        draw_card(app, lcd, cx, a);
+    }
 }
 
 /// HOME-15.2: an off slot's card, powered down (mock-up O1): no surface, a dashed outline (dim; blue on the active
 /// card, which keeps its size so SLOT still shows where it is), the letter dim, a dim header naming what the slot is
 /// on with "Off" at its right, a big dim "OFF" in the middle and "\* turns it back on" under it.
+#[inline(never)]
 fn off_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, s: u8, y: i32, h: i32, big: bool) {
     let p = s as usize;
     let line = if big { BLUE } else { DIM };
@@ -453,7 +464,7 @@ fn off_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, s
         let ow = text4_width(b"Off", &UI_12);
         let hw = 226 - ow - 8 - 34;
         lcd.fill(28, hy, 6, 17, BG);
-        w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, DIM, BG, Align::Left) });
+        w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit_name(head.as_bytes(), &UI_12, hw - 4), const { &w::st(&UI_12, DIM, BG, Align::Left) });
         w::field(lcd, 34 + hw, ow + 8, hy, hy + 17, hb, b"Off", const { &w::st(&UI_12, SUB, BG, Align::Right) });
     }
 }
@@ -494,6 +505,8 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             lcd.fill(cx, cy, 3, 3, BG);
         }
         lcd.fill_r(6, y, 228, h, 3, SURFACE);
+        // (night red's second line is outside this region but for its corners: `render` draws it whole)
+        let _outline = w::overlap_ok();
         w::card_border(lcd, 6, y, 228, h, border, big, BG);
         for r in [R_HEAD, R_FREQ, R_INFO, R_SUB] {
             app.drawn.hash[r + p] = 0;
@@ -505,13 +518,19 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
     let mut head = Buf::<32>::new();
     app.head_text(s, live, cx.store, &mut head);
     let cfg = app.card_cfg(s, *app.slots[s as usize].cfg(), live, cx.store);
-    if big && cfg.split && !lv.scanning {
-        // A split's TX frequency takes the band's place in the header: its chip slot only says SPLIT.
+    // Channel mode puts the name first, the frequency small under it (HOME-4); a VFO, a scan or a channel
+    // without a name shows the frequency large.
+    let name = app.card_name(s, live, cx.store);
+    // A split's TX frequency (its chip slot only says SPLIT): beside the small frequency under a channel's name, so
+    // the header keeps the zone as the compact cards' do (ferrite#682); in the band's place in the header where the
+    // frequency is large (a VFO, a channel without a name), which leaves no room beside it.
+    let tx = if big { split_tx(&cfg, lv.scanning) } else { Buf::new() };
+    if !tx.is_empty() && name.is_empty() {
         let n = head.as_bytes().iter().position(|&c| c == b' ').unwrap_or(head.len());
         let mut h = Buf::<32>::new();
         h.push(&head.as_bytes()[..n]);
-        h.push(" \u{b7} TX ".as_bytes());
-        h.push(slot::mhz3(cfg.offset.max(0) as Freq10).as_bytes());
+        h.push(" \u{b7} ".as_bytes());
+        h.push(tx.as_bytes());
         head = h;
     }
     // Header rows: y+7..y+24 on the big card, y+5..y+22 on the compact ones (their digits start at y+25).
@@ -561,18 +580,18 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             let rest = if clr.is_empty() { rest } else { b"" };
             let ww0 = text4_width(word, &UI_12B).min(hw);
             lcd.fill(34, hy, hw, 17, SURFACE);
-            w::field(lcd, 34, ww0, hy, hy + 17, hb, w::fit(word, &UI_12B, ww0), const { &w::st(&UI_12B, VIOLET, SURFACE, Align::Left) });
-            w::field(lcd, 34 + ww0, hw - ww0, hy, hy + 17, hb, w::fit(rest, &UI_12, hw - ww0), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+            w::field(lcd, 34, ww0, hy, hy + 17, hb, w::cut_ok(word, &UI_12B, ww0), const { &w::st(&UI_12B, VIOLET, SURFACE, Align::Left) });
+            w::field(lcd, 34 + ww0, hw - ww0, hy, hy + 17, hb, w::cut_ok(rest, &UI_12, hw - ww0), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
         } else {
-            w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit(head.as_bytes(), &UI_12, hw), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
+            w::field(lcd, 34, hw, hy, hy + 17, hb, w::fit_name(head.as_bytes(), &UI_12, hw - 4), const { &w::st(&UI_12, SUB, SURFACE, Align::Left) });
         }
         if wide {
             let top = if big { y + 6 } else { hy };
-            ferrite_ui::canvas::banded(lcd, 226 - ww, top, ww + 2, 18, SURFACE, |lcd| {
+            ferrite_ui::canvas::banded(lcd, 226 - ww, top, ww + 2, 18, SURFACE, move |lcd| {
                 w::field(lcd, 226 - ww, ww, hy, hy + 17, hb, ht.as_bytes(), &w::st(&UI_12, sc, SURFACE, Align::Right));
             });
         } else if big {
-            ferrite_ui::canvas::banded(lcd, sx, y + 6, 228 - sx, 18, SURFACE, |lcd| {
+            ferrite_ui::canvas::banded(lcd, sx, y + 6, 228 - sx, 18, SURFACE, move |lcd| {
                 // the state at the right (a tag, or its word; idle shows nothing), the clarifier or APRS priority left of it
                 let right = if rxm {
                     // HOME-15.3: the RX tag at the right, "Muted" left of it
@@ -590,7 +609,10 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
                     226
                 };
                 if !clr.is_empty() {
-                    w::field(lcd, sx, right - sx, y + 7, y + 24, y + 20, clr.as_bytes(), &w::st(&UI_12, clr_c, SURFACE, Align::Right));
+                    // (its amber says what it is where the word has no room, beside "Muted")
+                    let clr = clr.as_bytes();
+                    let clr = if text4_width(clr, &UI_12) > right - sx { clr.strip_prefix(b"CLR ").unwrap_or(clr) } else { clr };
+                    w::field(lcd, sx, right - sx, y + 7, y + 24, y + 20, clr, &w::st(&UI_12, clr_c, SURFACE, Align::Right));
                 }
             });
         } else {
@@ -618,19 +640,16 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
         return;
     }
     if kind == 2 {
-        let name = app.card_name(s, live, cx.store); // BCR-26.9: a saved channel's name, as other cards
+        // BCR-26.9: a saved channel's name, as other cards
         bcast_card(app, lcd, live, s, y, big, &name);
         return;
     }
     let f = app.shown_freq(s, live);
     let fl = app.label(s, f); // VFO-18.2
-    // Channel mode puts the name first, the frequency small under it (HOME-4); a VFO, a scan or a channel
-    // without a name shows the frequency large.
-    let name = app.card_name(s, live, cx.store);
     if big {
         // HOME-19: the channel's distance and direction right of the small frequency (only under a name)
         let pl = if name.is_empty() { Buf::new() } else { place(app, s, live, cx.store) };
-        if let Some(clear) = app.dirty_shape(R_FREQ + p, Mix::new().h(&fl).h(&name).h(&pl).get(), name.is_empty()) {
+        if let Some(clear) = app.dirty_shape(R_FREQ + p, Mix::new().h(&fl).h(&name).h(&pl).h(&tx).get(), name.is_empty()) {
             redraw_box!(clear, lcd, (15, y + 28, 211, 49, SURFACE), {
                 if name.is_empty() {
                     w::freq(lcd, 15, 226, y + 67, fl, &DIG_46, &DIG_28, FREQ, SUB, SURFACE);
@@ -639,8 +658,7 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
                     let nb = name.as_bytes();
                     let (font, base) = if text4_width(nb, &NAME_26) <= 211 { (&NAME_26, y + 54) } else { (&NAME_22, y + 52) };
                     w::field(lcd, 15, 211, y + 29, y + 60, base, w::fit(nb, font, 211), &w::st(font, TEXT, SURFACE, Align::Left));
-                    let pw = place_field(lcd, 226, y + 61, y + 77, y + 75, pl.as_bytes(), SURFACE);
-                    w::freq(lcd, 15, 226 - pw, y + 75, fl, &DIG_17, &DIG_17, SUB, SUB, SURFACE);
+                    name_freq_line(lcd, 226, (y + 61, y + 77, y + 75), y + 75, fl, tx.as_bytes(), pl.as_bytes()); // "TX 144.510" beside a split's frequency
                 }
             });
         }
@@ -667,13 +685,13 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
         if app.dirty(R_SUB + p, Mix::new().h(&st).h(&dbm).h(&(dbm && lv.squelch_open)).get()) {
             if dbm {
                 let c = if lv.squelch_open { GREEN } else { TEXT };
-                w::field(lcd, 10, 219, y + 103, y + 120, y + 117, st.as_bytes(), &w::st(&UI_12B, c, SURFACE, Align::Left));
+                w::field(lcd, 10, 220, y + 103, y + 120, y + 117, st.as_bytes(), &w::st(&UI_12B, c, SURFACE, Align::Left));
                 app.drawn.meter[p] = None; // the bars come back whole
             } else {
                 if app.drawn.meter[p].is_none() {
-                    w::field(lcd, 10, 219, y + 103, y + 120, y + 117, b"", const { &w::st(&UI_12B, TEXT, SURFACE, Align::Left) });
+                    w::field(lcd, 10, 220, y + 103, y + 120, y + 117, b"", const { &w::st(&UI_12B, TEXT, SURFACE, Align::Left) });
                 }
-                w::field(lcd, 208, 21, y + 103, y + 120, y + 117, st.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Right) });
+                w::field(lcd, 209, 21, y + 103, y + 120, y + 117, st.as_bytes(), const { &w::st(&UI_12B, TEXT, SURFACE, Align::Right) });
             }
         }
         // S-meter: only the segments that changed (HOME-6, HOME-7), with the held peak above the bar.
@@ -724,15 +742,7 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
             let c = &mut cols[0];
             c.set(slot::MODES[cfg.mode as usize % slot::MODES.len()].as_bytes());
             if lv.hits > 0 && lv.last_hit != f {
-                let mut b = Buf::<16>::new();
-                b.set(b"last ");
-                let hn = app.hit_name(s, live, cx.store); // HOME-4.1: a channel scan's hit by name
-                if hn.is_empty() {
-                    b.push(w::freq3(lv.last_hit).as_bytes());
-                } else {
-                    b.push(hn.as_bytes());
-                }
-                cols[1] = b;
+                app.last_hit(s, live, cx.store, &mut cols[1]); // HOME-4.1: a channel scan's hit by name
             }
         } else {
             mode_chip(&cfg, &mut cols[0]);
@@ -741,7 +751,7 @@ fn draw_card(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>, 
         }
         if app.dirty(R_SUB + p, Mix::new().h(&lv.scanning).h(&cols).get()) {
             // Off-screen, sent once (DISP-25).
-            canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, |b| {
+            canvas::banded(lcd, 15, y + 51, 211, 15, SURFACE, move |b| {
                 let xs: [(i32, i32); 3] = if lv.scanning { [(15, 36), (51, 175), (226, 0)] } else { [(15, 36), (51, 56), (107, 119)] };
                 for (c, (x, wd)) in cols.iter().zip(xs) {
                     if wd > 0 && !c.is_empty() {

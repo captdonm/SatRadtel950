@@ -449,14 +449,13 @@ mod tx {
     }
 }
 
-/// TSRCH-3: REG_68's CTCSS reading at the BK4829's scale (88.5 Hz read 87.3 at the BK4819's 20.64888): rounded to
-/// 0.1 Hz; bit 15 and the bits above 12 are not the count.
+/// TSRCH-3: REG_68's CTCSS reading at the BK4819's scale (measured with exact tones, Dec 22, 2026), rounded to 0.1 Hz; bit 15 and the bits above 12 are not the count.
 #[test]
 fn scan_reading_scale() {
-    assert_eq!(bk4829::scan_dhz(1803), 885);
-    assert_eq!(bk4829::scan_dhz(0x6000 | 1803), 885);
-    assert_eq!(bk4829::scan_dhz(1365), 670);
-    assert_eq!(bk4829::scan_dhz(5101), 2503);
+    assert_eq!(bk4829::scan_dhz(1827), 885);
+    assert_eq!(bk4829::scan_dhz(0x6000 | 1827), 885);
+    assert_eq!(bk4829::scan_dhz(0x567), 670);
+    assert_eq!(bk4829::scan_dhz(5168), 2503);
 }
 
 /// The detectors share REG_3F: DTMF, then the FSK modem receiving, then an FSK packet sent and ended, and the
@@ -520,7 +519,7 @@ fn meters_mask_their_fields() {
     assert!(r.writes.is_empty(), "reads only");
 }
 
-/// Sub-tone scan: REG_51 = 51 and CTC1 0x0AD7 (the 134.4 Hz bit rate); bit 15 of REG_68 or REG_69 set means that
+/// Sub-tone scan: REG_51 in CTCSS mode, REG_52 wide (ferrite#812) and CTC1 0x0AD7 (the 134.4 Hz bit rate); bit 15 of REG_68 or REG_69 set means that
 /// detector has nothing yet.
 #[test]
 fn subtone_scan_on_and_readings() {
@@ -528,12 +527,12 @@ fn subtone_scan_on_and_readings() {
     let mut bk = Bk4829::new(&mut r);
     bk.subtone_scan_on();
     assert_eq!(bk.subtone_scan(), (Some(0), Some(0)));
-    assert_eq!(bk.release().writes, [(0x51, 51), (0x07, 0x0AD7)]);
+    assert_eq!(bk.release().writes, [(0x51, 0x1033), (0x52, 0x149A), (0x07, 0x0AD7)]);
     r.regs[0x68] = 0x8000 | 1803;
     r.regs[0x69] = 0x8813;
     r.regs[0x6A] = 0x0763;
     assert_eq!(Bk4829::new(&mut r).subtone_scan(), (None, None));
-    r.regs[0x68] = 1803;
+    r.regs[0x68] = 1827;
     r.regs[0x69] = 0x0813;
     assert_eq!(Bk4829::new(&mut r).subtone_scan(), (Some(885), Some(0x813_763)));
 }

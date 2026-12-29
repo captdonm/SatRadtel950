@@ -15,7 +15,7 @@ use ferrite_core::sstv::{self, LINES, ROW_LEN, SLOTS, TEST_CARD, WIDTH};
 use ferrite_ui::assets::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::Panel;
-use ferrite_ui::text::{Buf, Bytes};
+use ferrite_ui::text::{Buf, Bytes, Zero};
 use ferrite_ui::widgets as w;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,8 +86,9 @@ impl Sstv {
         for d in from.max(r0 - TOP)..to.min(r1 - TOP + 1) {
             let sy = (d * SCALE.1 / SCALE.0) as u16;
             if v == VIEW_CARD {
+                let card = sstv::CardRow::new(sy as usize, call);
                 for (x, p) in px.iter_mut().enumerate() {
-                    let (r, g, b) = sstv::test_card(x * SCALE.1 as usize / SCALE.0 as usize, sy as usize, call);
+                    let (r, g, b) = card.px(x * SCALE.1 as usize / SCALE.0 as usize);
                     *p = ferrite_core::usstv::color::rgb565(r, g, b);
                 }
             } else {
@@ -115,8 +116,9 @@ impl Sstv {
         for d in from.max(r0 - TOP)..to.min(r1 - TOP + 1) {
             let sy = (d * 2) as u16;
             if v == VIEW_CARD {
+                let card = sstv::CardRow::new(sy as usize, call);
                 for (x, p) in px.iter_mut().enumerate() {
-                    let (r, g, b) = sstv::test_card(x * 2, sy as usize, call);
+                    let (r, g, b) = card.px(x * 2);
                     *p = ferrite_core::usstv::color::rgb565(r, g, b);
                 }
             } else {
@@ -146,7 +148,7 @@ impl Sstv {
             let _ = ufmt::uwrite!(l1, "Sending {}", sstv::mode_name(t.vis));
             let frames = ferrite_core::usstv::Mode::by_vis(t.vis).map_or(1, |m| m.frames);
             let left = mode_secs(t.vis).saturating_sub(app.now.wrapping_sub(t.at_ms) / 1000);
-            let _ = ufmt::uwrite!(l2, "Line {} of {}, {}:{}{} left", app.sstv.frame + 1, frames, left / 60, if left % 60 < 10 { "0" } else { "" }, left % 60);
+            let _ = ufmt::uwrite!(l2, "Line {} of {}, {}:{} left", app.sstv.frame + 1, frames, left / 60, Zero(left % 60, 2));
             l3.set(by_radio!(b"BACK stops", rm08 = b"EXIT stops"));
             return;
         }
@@ -159,7 +161,7 @@ impl Sstv {
             let _ = ufmt::uwrite!(l1, "Send in {}", sstv::mode_name(vis));
             let s = mode_secs(vis);
             let f = w::freq3(app.tuned_freq(app.active));
-            let _ = ufmt::uwrite!(l2, "{}:{}{} on {}, {}", s / 60, if s % 60 < 10 { "0" } else { "" }, s % 60, ["A", "B", "C"][app.active as usize % 3], Bytes(f.as_bytes()));
+            let _ = ufmt::uwrite!(l2, "{}:{} on {}, {}", s / 60, Zero(s % 60, 2), ["A", "B", "C"][app.active as usize % 3], Bytes(f.as_bytes()));
             l3.set(by_radio!(b"OK sends, BACK goes back", rm08 = b"Push or MENU sends, EXIT back"));
             return;
         }
@@ -201,6 +203,12 @@ impl Sstv {
                 }
                 None => l1.set(b"Nothing received yet"),
             }
+        }
+        if matches!(app.screen, Screen::Sat(_)) {
+            // SAT-14.5: a pass's picture page: where to point first, then the line or the frequency
+            core::mem::swap(l2, l3);
+            *l2 = Buf::new();
+            return super::sat::track(app, l2);
         }
         // SSTV-2.5: once # is pressed, the mode it picked (Auto: the VIS picks) and what the next press does
         match app.sstv.forced_vis() {
@@ -245,6 +253,7 @@ impl View for Sstv {
             return;
         }
         match (e.key, e.press) {
+            (Key::Up | Key::Down, Short | Repeat) if crate::UD_ONLY => Self::step_view(app, st, if e.key == Key::Up { -1 } else { 1 }), // SSTV-3
             (Key::Left, Short | Repeat) => Self::step_view(app, st, -1),
             (Key::Right, Short | Repeat) => Self::step_view(app, st, 1),
             (Key::Menu, Short) => {
@@ -268,7 +277,7 @@ impl View for Sstv {
     fn ptt(self, app: &mut App, down: bool) {
         if app.sstv.tx.is_some() || app.sstv.send.is_some() {
             if down {
-                app.show_toast(b"Sending SSTV", b"BACK stops it", false);
+                app.show_toast(b"Sending SSTV", by_radio!(b"BACK stops it", rm08 = b"EXIT stops it"), false);
             }
             return;
         }

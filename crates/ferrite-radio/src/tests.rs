@@ -435,7 +435,8 @@ fn tune_sets_the_subtone_detector() {
     assert_eq!(tail.last(reg::CTC), Some(0x21CD), "stock's 55 Hz tail word");
 }
 
-/// TSRCH-12: the tone hint's probe switches the detectors to scan (REG_51 51, CTC1 the DCS bit rate) without
+/// TSRCH-3, TSRCH-12: the tone hint's probe switches the detectors to scan (CTCSS mode and wide thresholds, or tones
+/// from 203.5 Hz up aren't found, ferrite#812; CTC1 the DCS bit rate) without
 /// touching the frequency, filters or audio; putting the slot's tone back writes what tuning wrote (CTCSS, DCS,
 /// none with REG_07 then unused, the 55 Hz tail).
 #[test]
@@ -443,7 +444,7 @@ fn tone_probe_and_restore() {
     let mut b = bk();
     chip::tone_probe(&mut b);
     let bus = b.release();
-    assert_eq!(bus.writes, [(reg::SUBTONE, 51), (reg::CTC, 0x0AD7)], "only the detector registers");
+    assert_eq!(bus.writes, [(reg::SUBTONE, 0x1033), (reg::CTCSS_THRESH, 0x149A), (reg::CTC, 0x0AD7)], "only the detector registers");
     for (rx_tone, rx_tail) in [(1000, false), (0x8000 | 0o23, false), (0x8000 | 0x4000 | 0o754, false), (0, false), (0, true)] {
         let mut t = bk();
         chip::tune(&mut t, &RxSetup { freq: VHF, narrow: false, am: false, rx_tone, rx_tail, data: false, voice_off: 0 });
@@ -455,6 +456,9 @@ fn tone_probe_and_restore() {
         for reg_ in [reg::SUBTONE, reg::CTC, reg::CDCSS, reg::CTCSS_THRESH] {
             if reg_ == reg::CTC && rx_tone == 0 && !rx_tail {
                 continue; // detector off (REG_51 0): REG_07 is unused
+            }
+            if reg_ == reg::CTCSS_THRESH && (rx_tone == 0 && !rx_tail || rx_tone & 0x8000 != 0) {
+                continue; // no CTCSS detector: REG_52 is unused
             }
             assert_eq!(restored.regs[reg_ as usize], tuned.regs[reg_ as usize], "REG_{reg_:02X} for {rx_tone:#x}");
         }
@@ -481,6 +485,20 @@ fn heard_tone_decodes() {
     assert_eq!(chip::heard_tone(None, Some(rot), &CT, &DC), Some(0x8000 | 0o114), "rotated");
     let inv = bk4829::dcs_codeword(0o023, true);
     assert_eq!(chip::heard_tone(Some(885), Some(inv), &CT, &DC), Some(0x8000 | 0x4000 | 0o023), "D023I");
+}
+
+/// TSRCH-3, TSRCH-13: the scan detector's counts as measured from exact tones (bladeRF, Dec 22, 2026), the lowest and
+/// highest of each tone's reads, come out as that tone; so do the clear radio's 88.5 Hz reads of Oct 15 (1803, 1826).
+#[test]
+fn measured_scan_counts_are_their_tones() {
+    let ct = &ferrite_app_ctcss();
+    for (count, tone) in [
+        (0x567, 670), (1803, 885), (1813, 885), (1826, 885), (1832, 885), (1840, 885), // (1840: read as 91.5 before)
+        (2047, 1000), (2052, 1000), (2086, 1000), (2526, 1230), (2548, 1230), (0xC36, 1514),
+        (0x1064, 2035), (0x106E, 2035), (0x1194, 2181), (0x119B, 2181),
+    ] {
+        assert_eq!(chip::heard_tone(Some(bk4829::scan_dhz(count)), None, ct, &[]), Some(tone), "{count}");
+    }
 }
 
 /// TSRCH-3, TSRCH-13 (decision 179): the reading wanders about ±1.4 % carrier to carrier, so a CTCSS reading snaps
@@ -1712,6 +1730,14 @@ fn hf_19_leaving_powers_the_si4732_down() {
     assert!(!down(false, SiUp::Other), "chip 1's range, the SI4732 already off: nothing");
 }
 
+/// BCR-6.1, HF-19: the broadcast's start leaves the SI4732 hard-muted for the broadcast's tick to unmute, but not
+/// HF mode's AM, which nothing else unmutes (silent in 0.9.17).
+#[test]
+fn hf_am_starts_the_si4732_unmuted() {
+    assert!(chip::si_starts_muted(false), "the broadcast: muted until it is heard");
+    assert!(!chip::si_starts_muted(true), "HF mode's AM: heard at once");
+}
+
 /// DEC-23.2: 512 baud is the 1.2K mode (REG_58 0x00C1 with the enable bit) with the bit clock (REG_72, tone 2's
 /// word) set for 512, as 1200 and 2400 set theirs.
 #[test]
@@ -1831,4 +1857,15 @@ fn snd_15_1_hpf_back_in_for_a_sub_tone_while_keyed() {
     let mut b = bk();
     chip::tx_hpf_in(&mut b);
     assert_eq!(b.release().first(reg::AF_FILTERS), None, "already in: no write");
+}
+
+/// HF-10.2 (ferrite#757): AM and FM changed in HF mode on chip 1 with the frequency the same is a new tune (it was
+/// skipped: the screen said AM, the chip demodulated FM); the same mode again, the first tune and a tune coming from
+/// the SI4732 (chip 1 slept) need nothing more.
+#[test]
+fn hf_mode_change_tunes_chip_1_again() {
+    use chip::hf_mode_retunes as again;
+    assert!(again(Some((false, 0)), 2) && again(Some((false, 2)), 0), "AM and FM");
+    assert!(!again(Some((false, 2)), 2), "the same mode");
+    assert!(!again(None, 2) && !again(Some((true, 2)), 0), "nothing on chip 1 before");
 }

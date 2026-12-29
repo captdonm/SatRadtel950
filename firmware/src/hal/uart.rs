@@ -207,16 +207,24 @@ pub fn deinit(id: usize) {
     super::modify_shared(u.en_reg, u.en_bit, 0);
 }
 
+/// Each byte of `data` out of port `id` as its data register frees. SAFE-8.7: each byte's wait is bounded by a few
+/// byte times at the port's rate ([`flush_cycles`]); a port that stops taking them ends the send, the rest dropped.
+///
+/// [`flush_cycles`]: ferrite_core::clocktree::flush_cycles
 pub fn write(id: usize, data: &[u8]) {
     let base = HW[id].base;
     if rd(base + USART_CTRL1) & USART_CTRL1_UEN == 0 {
         return;
     }
-    TX_BYTES[id].fetch_add(data.len() as u32, Relaxed);
-    for &b in data {
-        while rd(base + USART_STS) & USART_STS_TDBE == 0 {}
-        wr(base + USART_DT, b as u32);
-    }
+    let budget = ferrite_core::clocktree::flush_cycles(clock::sysclk_hz(), RATE[id].load(Relaxed), 0);
+    let sent = ferrite_core::clocktree::send_bounded(
+        data,
+        &mut super::time::cycles,
+        budget,
+        &mut || rd(base + USART_STS) & USART_STS_TDBE != 0,
+        &mut |b| wr(base + USART_DT, b as u32),
+    );
+    TX_BYTES[id].fetch_add(sent as u32, Relaxed);
 }
 
 /// The transmit data register is free: a byte written now goes without waiting. Bluetooth's 9600 baud takes about
@@ -375,31 +383,37 @@ fn take_rx(id: usize, base: u32, sts: u32) {
 /// A port that only ever listens ([`listen`]): every transmit path held for good.
 pub const HOLD_NEVER: u8 = 0x80;
 
-/// The RM-08's mic reply on a [`listen`] port: stock's half duplex (V0.14 0x08026420, putc 0x0802BB2C). The receiver
-/// off (the TX and RX pins are joined at the mic jack, so it would hear these bytes), the transmitter on, the TX pin
-/// from input pull-up to the UART's push-pull output, each byte written and its last stop bit waited for, then the TX
-/// pin back to input pull-up (raised only once it is an input) and the receiver and its interrupt back as [`listen`]
-/// left them. Busy, about 1 ms a byte at 9600; every wait bounded at 3 ms so a stuck flag can't hang the caller.
-/// The port's transmit stays held ([`HOLD_NEVER`]): nothing else sends on it.
-pub fn half_duplex_send(id: usize, data: &[u8]) {
-    let u = &HW[id];
-    let limit = 3 * 1000 * clock::mhz();
-    let wait = |flag: u32| {
-        let t = super::time::cycles();
-        while rd(u.base + USART_STS) & flag == 0 && super::time::cycles().wrapping_sub(t) < limit {}
-    };
-    wr(u.base + USART_CTRL1, USART_CTRL1_UEN | USART_CTRL1_TEN);
-    u.tx.config(Mode::AfPp);
-    for &b in data {
-        wait(USART_STS_TDBE);
-        wr(u.base + USART_DT, b as u32);
-        wait(USART_STS_TDC);
+/// The RM-08's mic reply on a [`listen`] port, as `ferrite_core::mic::Answer` sends it: stock's half duplex (V0.14
+/// 0x08026420, putc 0x0802BB2C) without its waits. The receiver off (the TX and RX pins are joined at the mic jack, so
+/// it would hear these bytes), the transmitter on, the TX pin from input pull-up to the UART's push-pull output; after
+/// the last stop bit the TX pin back to input pull-up (raised only once it is an input) and the receiver and its
+/// interrupt back as [`listen`] left them. The port's transmit stays held ([`HOLD_NEVER`]): nothing else sends on it.
+/// A speed switch waits for the bytes handed over ([`flush_all`]).
+pub struct HalfDuplex(pub usize);
+
+impl ferrite_core::mic::Line for HalfDuplex {
+    fn start(&mut self) {
+        let u = &HW[self.0];
+        wr(u.base + USART_CTRL1, USART_CTRL1_UEN | USART_CTRL1_TEN);
+        u.tx.config(Mode::AfPp);
     }
-    u.tx.config(Mode::InPu);
-    rd(u.base + USART_STS);
-    rd(u.base + USART_DT);
-    wr(u.base + USART_CTRL1, USART_CTRL1_UEN | USART_CTRL1_REN | USART_CTRL1_RDBFIEN);
-    TX_BYTES[id].fetch_add(data.len() as u32, Relaxed);
+    fn room(&mut self) -> bool {
+        rd(HW[self.0].base + USART_STS) & USART_STS_TDBE != 0
+    }
+    fn put(&mut self, b: u8) {
+        wr(HW[self.0].base + USART_DT, b as u32);
+        TX_BYTES[self.0].fetch_add(1, Relaxed);
+    }
+    fn done(&mut self) -> bool {
+        rd(HW[self.0].base + USART_STS) & USART_STS_TDC != 0
+    }
+    fn end(&mut self) {
+        let u = &HW[self.0];
+        u.tx.config(Mode::InPu);
+        rd(u.base + USART_STS);
+        rd(u.base + USART_DT);
+        wr(u.base + USART_CTRL1, USART_CTRL1_UEN | USART_CTRL1_REN | USART_CTRL1_RDBFIEN);
+    }
 }
 
 /// Receive only, for a line that must never be driven (the RM-08's mic line, ~/Code/rm08/HW.md rule 4): the port reset

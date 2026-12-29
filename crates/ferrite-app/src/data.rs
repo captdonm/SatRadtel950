@@ -92,6 +92,15 @@ pub struct Event {
     pub text: Buf<64>,
 }
 
+/// What the conversations need of a message ([`Data::message_heads`]): its sequence number, the other station, and
+/// whether it is to us and unread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MsgHead {
+    pub seq: u32,
+    pub peer: Buf<10>,
+    pub unread: bool,
+}
+
 /// What [`Data::event_head`] reads of an event (INBOX-6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventHead {
@@ -440,6 +449,9 @@ pub struct Dtmf {
 /// The skipped frequencies one [`Op::PresetSkips`] carries (LINK-58): four make a whole list of 48.
 pub const SKIP_CHUNK: usize = 12;
 
+/// The places one [`Op::DeleteMany`] carries: three make a whole link frame of waypoint deletes (79).
+pub const DELETE_CHUNK: usize = 32;
+
 /// DTMF memories: 16 of up to 16 symbols (0 8 5 2).
 pub const DTMF_MEMS: u8 = 16;
 /// The DTMF symbols by nibble.
@@ -502,6 +514,8 @@ pub enum Op {
     MessagesReadAll,
     /// LINK-52.1: every unread message to us from this station (any case) read, and its log entry (INBOX-7.1).
     MessagesReadFrom(Buf<10>),
+    /// APRS-61.8: every message with this station (any case) deleted, both ways; ours still being tried stop first.
+    DeleteFrom(Buf<10>),
     ClearMessages,
     /// Channels by number (CHAN-13: deleting happens only in the browser).
     DeleteChannel(u16),
@@ -574,6 +588,11 @@ pub enum Op {
     /// A contact added, or renamed by its callsign (APRS-37); refused when the book is full.
     SaveContact(Contact),
     DeleteContact(Buf<10>),
+    /// From the link (LINK-55, APRS-42): the first `n` of `at` deleted from the contacts (`contacts`) or the waypoints,
+    /// as [`Data::contact`] and [`Data::waypoint`] count them before any of these goes, the highest first (so each
+    /// is right by itself too, and in a run of these the later ones are lower). A run queued together is one rewrite
+    /// of the list (ferrite#779).
+    DeleteMany { contacts: bool, n: u8, at: [u16; DELETE_CHUNK] },
     /// Satellite mode (SAT-2, LINK-63): the record staged by [`Data::sat_stage`] into place i (0-31).
     PutSat(u8),
     /// Place i's satellite deleted.
@@ -724,6 +743,27 @@ pub trait Data {
     fn message(&self, _i: u16) -> Option<Message> {
         None
     }
+    /// Changes whenever a message comes, goes or is read, and not for what else moves [`Data::version`] (the GPS fix,
+    /// the event log): the conversations are gathered again only then (APRS-61.1).
+    fn msgs_version(&self) -> u32 {
+        self.version()
+    }
+    /// APRS-61.1: every message in turn, newest first, with its index: whose it is, without its text, in one pass over
+    /// the records (`f` answers false to stop). By default from [`Data::message`].
+    fn message_heads(&self, f: &mut dyn FnMut(u16, &MsgHead) -> bool) {
+        for i in 0..self.messages() {
+            let Some(m) = self.message(i) else { continue };
+            let seq = self.message_seq(i).unwrap_or(0);
+            if !f(i, &MsgHead { seq, peer: m.peer, unread: m.inbound && m.state == MsgState::Unread }) {
+                return;
+            }
+        }
+    }
+    /// Message `i`'s sequence number (as [`Data::event_seq`]): the same for a message while newer ones arrive, so an
+    /// open message is told by it, not by its place. By default the count.
+    fn message_seq(&self, i: u16) -> Option<u32> {
+        (i < self.messages()).then(|| (self.messages() - 1 - i) as u32)
+    }
     /// APRS-6.4: the messages to everyone shown above the inbox, newest first (RAM).
     fn notices(&self) -> u16 {
         0
@@ -759,7 +799,11 @@ pub trait Data {
         None
     }
     fn contact_of(&self, call: &[u8]) -> Option<Contact> {
-        (0..self.contacts()).filter_map(|i| self.contact(i)).find(|c| c.call.as_bytes() == call)
+        self.contact(self.contact_at(call)?)
+    }
+    /// Where the contact with a callsign is, as [`Data::contact`] counts them.
+    fn contact_at(&self, call: &[u8]) -> Option<u16> {
+        (0..self.contacts()).find(|&i| self.contact(i).is_some_and(|c| c.call.as_bytes() == call))
     }
 
     fn waypoints(&self) -> u16 {
@@ -808,6 +852,15 @@ pub trait Data {
     /// Range preset `i`'s skipped frequency `j` (SCAN-10), below its `skips`.
     fn preset_skip(&self, _i: u8, _j: u8) -> Option<Freq10> {
         None
+    }
+    /// Range preset `i`'s skipped frequencies in `out`, how many there are (LINK-58.2: the whole list for one look for
+    /// its preset; [`Self::preset_skip`] looks each time).
+    fn preset_skip_list(&self, i: u8, out: &mut [Freq10; ferrite_core::link::PRESET_SKIPS_MAX]) -> usize {
+        for (j, o) in out.iter_mut().enumerate() {
+            let Some(f) = self.preset_skip(i, j as u8) else { return j };
+            *o = f;
+        }
+        out.len()
     }
 
     /// DTMF memory i (0-15), None when empty.
@@ -910,9 +963,9 @@ pub trait Data {
         false
     }
 
-    /// SSTV-4: a received row (`ferrite_core::sstv::ROW_LEN` bytes) to be written at `addr` (false: the rows
-    /// waiting are full, or no flash here).
-    fn picture_row(&self, _addr: u32, _row: &[u8]) -> bool {
+    /// SSTV-4: a received row, held in `ferrite_core::sstv::ROW_RING` at `i`, to be written at `addr` and freed
+    /// then (false: not taken, still the caller's).
+    fn picture_row(&self, _addr: u32, _i: u8) -> bool {
         false
     }
 

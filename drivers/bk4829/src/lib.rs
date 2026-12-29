@@ -306,6 +306,11 @@ impl<B: Bus> Bk4829<B> {
         Bk4829 { bus }
     }
 
+    /// The bus it talks through.
+    pub fn bus(&mut self) -> &mut B {
+        &mut self.bus
+    }
+
     pub fn release(self) -> B {
         self.bus
     }
@@ -534,11 +539,14 @@ impl<B: Bus> Bk4829<B> {
     }
 
     /// Sub-tone scan: no compare, the detectors only measure whatever CTCSS tone or DCS code is on air, read with
-    /// [`Bk4829::subtone_scan`]. As the BK4819 drivers' tone scan: REG_51 = 51 (CDCSS mode, auto bandwidths, gain
-    /// 51) and CTC1 at the 134.4 Hz bit rate. Put the slot's own detector back after ([`Bk4829::ctcss_rx`],
-    /// [`Bk4829::dcs_rx`]). Bench-confirm on the BK4829.
+    /// [`Bk4829::subtone_scan`]. CTC1 at the 134.4 Hz bit rate, CTCSS mode (REG_51 bit 12) and wide lock thresholds
+    /// (REG_52: 1.8 % to find, 2.6 % to lose). Measured on a BK4829 (ferrite#812): the BK4819 drivers' 51 (CDCSS
+    /// mode, thresholds of about 1 Hz) misses 203.5 Hz and up or reads half the tone; this finds 67 to 250 Hz, and
+    /// DCS codes as well as before. Put the slot's own detector back after ([`Bk4829::ctcss_rx`],
+    /// [`Bk4829::dcs_rx`]).
     pub fn subtone_scan_on(&mut self) {
-        self.write(reg::SUBTONE, 51);
+        self.write(reg::SUBTONE, 1 << 12 | 51);
+        self.write(reg::CTCSS_THRESH, 1 << 12 | 18 << 6 | 26);
         self.write(reg::CTC, 0x0AD7);
     }
 
@@ -663,12 +671,14 @@ impl<B: Bus> Bk4829<B> {
     }
 }
 
-/// REG_68's CTCSS reading (bits 0-12) in tenths of a Hz, rounded. The BK4819's scale (20.64888 per Hz, the CTC1
-/// word's) read 1.3 % low on the BK4829: the clear radio's 88.5 Hz came back as 87.3 (TSRCH-3, Oct 15, 2026), so the
-/// scan detector counts at about 20.38 per Hz. Bench-confirm across the table (67.0 and 250.3 at least).
+/// REG_68's CTCSS reading (bits 0-12) in tenths of a Hz, rounded. The scale is the BK4819's (20.64888 per Hz, the
+/// CTC1 word's): 487 reads of exact tones at 88.5, 100.0 and 123.0 Hz averaged 20.65, and 67.0 to 218.1 Hz agree
+/// (black radio and bladeRF, Dec 22, 2026). A read wanders about 1 % either way. (From Oct 15 it was 20.38, taken from
+/// one radio's 88.5 Hz read as 87.3: every tone came out 1.3 % high, and 88.5 could read as 91.5.) The scan doesn't
+/// lock on 233.6 Hz and up.
 pub fn scan_dhz(reg68: u16) -> u16 {
     (((reg68 as u32 & 0x1FFF) * 10_000 + SCAN_PER_HZ_X1000 / 2) / SCAN_PER_HZ_X1000) as u16
 }
 
 /// The scan detector's counts per Hz, times 1000 (see [`scan_dhz`]).
-pub const SCAN_PER_HZ_X1000: u32 = 20_380;
+pub const SCAN_PER_HZ_X1000: u32 = 20_649;

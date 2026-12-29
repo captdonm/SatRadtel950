@@ -412,8 +412,10 @@ pub struct Settings {
     pub sat_min_el: u8,
     /// 0 5 9 8 Decode log (APRS-56): each packet heard but not decoded goes to the event log. Off by default.
     pub decode_log: bool,
-    /// 0 5 3 (APRS-29.2): Tracker, timed or smart beacons only on slot C, with APRS mode and KISS off.
-    pub tracker: bool,
+    /// 0 5 3 (APRS-29.2): Tracker, timed or smart beacons only on slot C, with APRS mode and KISS off. 0 no, 1 yes; 2 up:
+    /// yes, and 0 5 6 1 was this less 2 (off or manual) before Tracker started its own beacons, put back when 0 5 3
+    /// leaves it. A bool until 0.9.19, and read as one by older versions, so any of them is Tracker there.
+    pub tracker: u8,
     /// 0 5 8 (KISS-6.1): the KISS port 0 5 3's KISS uses, 1 cable or 2 Bluetooth ([`KISS_VIA`]); kept while KISS is off.
     pub kiss_via: u8,
     /// BOOT-19 (decision 469): the tool open at the last power off, 1 + its index in [`crate::TOOLS`], 0 none
@@ -436,7 +438,8 @@ pub struct Settings {
     /// Stored at the record's end: an older record reads the defaults.
     pub permit_hz: [u16; ferrite_core::permit::SLOTS],
     pub permit_ms: [u16; ferrite_core::permit::SLOTS],
-    /// 0 9 1 4 (KEY-7.7, ferrite#450): what PTT B does, [`PTT_B_MODES`]: 0 keys slot B (as before), 1 nothing. Stored
+    /// 0 9 1 4 (KEY-7.7, ferrite#450): what PTT B does, [`PTT_B_MODES`]: 0 keys slot B (as before), 1 nothing, 2 keys
+    /// the active slot with the tone burst for as long as it is held ([`PTT_B_BURST`]). Stored
     /// at the record's end, as the six below: an older record reads the defaults, which are the behaviour before.
     pub ptt_b: u8,
     /// 0 7 4 6 (DISP-15.8, ferrite#346): the backlight time dims the screen ([`crate::lights::DIM_DUTY`]) instead of
@@ -463,6 +466,10 @@ pub struct Settings {
     /// default.
     pub rx_gate: bool,
     // ---- end of 0.9.15's block ----
+    // ---- 0.9.17: at the record's end; an older record reads the default ----
+    /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
+    /// from Popups (0 4 4), which is the decoders' toasts.
+    pub msg_card: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -470,8 +477,13 @@ pub const PERMIT_VOL_ZERO: u8 = (-ferrite_core::permit::VOL_MIN) as u8;
 /// TONE-21.5: [`Settings::permit_vol`]'s highest stored value.
 pub const PERMIT_VOL_TOP: u8 = PERMIT_VOL_ZERO + ferrite_core::permit::VOL_MAX as u8;
 
-/// 0 9 1 4 (KEY-7.7): what PTT B does. Only these two for now; a tool or quick setting may join them later.
-pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0");
+/// 0 9 1 4 (KEY-7.7): what PTT B does. New choices go at the end: the stored index stays what it was.
+pub const PTT_B_MODES: ferrite_core::strtab::List = ferrite_core::strtab::List("Slot B\0Off\0Tone burst\0");
+/// [`PTT_B_MODES`]'s Off.
+pub const PTT_B_OFF: u8 = 1;
+/// [`PTT_B_MODES`]'s Tone burst: PTT B keys the active slot, as PTT A, and sends the 1750 Hz tone burst for as long
+/// as it is held (TONE-13 without SIDE2: a repeater's tone call with one key).
+pub const PTT_B_BURST: u8 = 2;
 
 /// 0 7 4 7 (DISP-15.9): how long a dimmed screen stays dimmed before it goes dark, minutes (0 never).
 pub const DIM_OFF_TIMES: [u8; 6] = [0, 1, 5, 15, 30, 60];
@@ -544,7 +556,7 @@ pub const LOCK_MODES: [&str; 3] = ["Keypad", "All but PTT", "All"];
 /// What the key lock covers (KEY-14), chosen as it locks (KEY-13).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lock {
-    /// KEY-14.1: the front keys and the tuning knob; PTT and the side keys work.
+    /// KEY-14.1: the front keys, SIDE2 and the tuning knob; PTT and SIDE1 (the monitor) work.
     Keypad,
     /// KEY-14.2: every key and the knob, the side keys too; PTT works.
     AllButPtt,
@@ -607,7 +619,7 @@ impl Settings {
             2
         } else if self.pocsag_on {
             4 // DEC-20
-        } else if self.tracker {
+        } else if self.tracker != 0 {
             1
         } else {
             0
@@ -731,7 +743,7 @@ impl Settings {
         local: crate::local::DEFAULT_RANGE,
         sat_min_el: SAT_MIN_EL_START,
         decode_log: false,
-        tracker: false,
+        tracker: 0,
         kiss_via: 2,
         resume_tool: 0,
         theme_color: 0,
@@ -750,6 +762,7 @@ impl Settings {
         spk_gain: ferrite_core::vox::SPK_DEFAULT,
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
+        msg_card: true,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's

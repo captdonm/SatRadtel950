@@ -6,7 +6,7 @@ use crate::chan::ChannelStore;
 use crate::data::DataWrite;
 use crate::App;
 use ferrite_core::msg::RadioCmd;
-use ferrite_core::sstv::{self, Event, Header, HEADER_LEN, ROW_LEN, SLOTS, WIDTH};
+use ferrite_core::sstv::{self, Event, Header, HEADER_LEN, SLOTS, WIDTH};
 
 /// The modes a picture is sent in (SSTV-5.1), their VIS codes in the Send page's order.
 pub const SEND_MODES: [u8; 4] = [8, 44, 60, 99];
@@ -149,9 +149,9 @@ pub fn too_long_body(secs: u32, limit: u32) -> ferrite_ui::text::Buf<28> {
     b
 }
 
-/// The seconds a mode's transmission takes, its VIS included.
+/// The seconds a mode's transmission takes, its VIS and the quiet before it (SSTV-5.7) included.
 pub fn mode_secs(vis: u8) -> u32 {
-    ferrite_core::usstv::Mode::by_vis(vis).map_or(0, |m| (m.image_us() + ferrite_core::usstv::mode::VIS_US).div_ceil(1_000_000))
+    ferrite_core::usstv::Mode::by_vis(vis).map_or(0, |m| (m.image_us() + ferrite_core::usstv::mode::VIS_US + ferrite_core::usstv::HOLD_US).div_ceil(1_000_000))
 }
 
 impl App {
@@ -205,8 +205,13 @@ impl App {
 
     /// SAT-14.1, SAT-14.2: every turn of the UI task: SSTV's decoder on a satellite's downlink while its SSTV
     /// transponder's pass page is open (the slots read and the next one made ready as the screen does), and off when
-    /// it closes, a picture still coming in ended there, saved and marked incomplete (SSTV-2.4).
+    /// it closes, a picture still coming in ended there, saved and marked incomplete (SSTV-2.4). SSTV-1: the SSTV
+    /// screen left without its BACK (hold BACK goes home from any screen, KEY-5; PTT; Low Power Mode) is closed too:
+    /// the watch comes back and its decoder stops.
     pub fn sstv_sat_tick(&mut self, st: &impl ChannelStore) {
+        if self.sstv.open && !core::iter::once(&self.screen).chain(self.back.iter().flatten()).any(|s| matches!(s, crate::Screen::Sstv(_))) {
+            self.sstv_close(st);
+        }
         let want = self.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv);
         if want == self.sstv.sat {
             return;
@@ -273,8 +278,9 @@ impl App {
         self.sstv.force = Some(self.sstv.forced_vis().unwrap_or(0));
     }
 
-    /// The DSP task's news (the UI task passes it on, a row with each [`Event::Line`]).
-    pub fn sstv_event(&mut self, ev: Event, row: &[u16; WIDTH], st: &impl ChannelStore) {
+    /// The DSP task's news (the UI task passes it on; a row with each [`Event::Line`], freed here or by the store once written).
+    #[inline(never)]
+    pub fn sstv_event(&mut self, ev: Event, st: &impl ChannelStore) {
         match ev {
             Event::Start(vis) => {
                 let hs = headers(st);
@@ -308,18 +314,20 @@ impl App {
                 }
                 self.sstv.view = slot;
                 self.sstv.ver = self.sstv.ver.wrapping_add(1);
+                // SAT-14.5: from a satellite no SSTV screen is open to show it
+                if self.sstv.sat && !self.sstv.open {
+                    self.show_toast(b"SSTV picture", sstv::mode_name(vis).as_bytes(), false);
+                }
             }
-            Event::Line(y, _) => {
-                let Some(rx) = self.sstv.rx.as_mut() else { return };
-                if y as usize >= sstv::LINES {
-                    return;
+            Event::Line(y, i) => {
+                let ok = (y as usize) < sstv::LINES
+                    && self.sstv.rx.as_mut().is_some_and(|rx| {
+                        rx.lines = rx.lines.max(y + 1);
+                        st.data().picture_row(sstv::row_addr(rx.slot, y), i)
+                    });
+                if !ok {
+                    sstv::ROW_RING.free(i);
                 }
-                let mut b = [0u8; ROW_LEN];
-                for (x, c) in row.iter().enumerate() {
-                    b[2 * x..2 * x + 2].copy_from_slice(&c.to_le_bytes());
-                }
-                st.data().picture_row(sstv::row_addr(rx.slot, y), &b);
-                rx.lines = rx.lines.max(y + 1);
             }
             Event::End(whole) => self.sstv_end(whole, st),
         }

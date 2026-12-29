@@ -4,7 +4,7 @@ use crate::screens::xb::*;
 use crate::screens::activity::mmss;
 use crate::screens::parts;
 
-use crate::slot::{band_name, tone_text};
+use crate::slot::tone_text;
 use crate::App;
 use ferrite_core::msg::{XbCfg, XbLive, XB_COLS};
 use ferrite_ui::panel::Panel;
@@ -15,14 +15,17 @@ use ufmt::uwrite;
 /// A side's card: letter, band, "Side n"; frequency; tone; a last line. `border` marks focus or direction.
 fn side_card(app: &App, lcd: &mut impl Panel, x: i32, y: i32, slot: u8, f: crate::Freq10, border: u16, tag: (&[u8], u16), last: &[u8], fill: u16) {
     let (wd, h) = (104, 70);
-    ferrite_ui::canvas::banded(lcd, x, y, wd, h, BG, |lcd| {
+    ferrite_ui::canvas::banded(lcd, x, y, wd, h, BG, move |lcd| {
         lcd.fill_r(x, y, wd, h, 3, fill);
         lcd.frame_r(x, y, wd, h, 3, border);
         w::badge(lcd, x + 6, y + 5, slot, true, fill);
-        lcd.text4_rows(x + 24, y + 16, band_name(f).as_bytes(), &UI_12, SUB, fill, y + 2, y + 20);
-        w::field(lcd, x + 50, 48, y + 2, y + 20, y + 16, tag.0, &w::st(&UI_12B, tag.1, fill, Align::Right));
+        let tw = text4_width(tag.0, &UI_12B); // its own width only: the band's name is beside it
+        lcd.text4_rows(x + 24, y + 16, card_band(f, wd - 30 - tw - 6, &UI_12).as_bytes(), &UI_12, SUB, fill, y + 2, y + 20);
+        w::field(lcd, x + wd - 6 - tw, tw, y + 2, y + 20, y + 16, tag.0, &w::st(&UI_12B, tag.1, fill, Align::Right));
         let fq = w::freq3(f);
-        w::field(lcd, x + 6, wd - 10, y + 20, y + 42, y + 40, fq.as_bytes(), &w::st(&DIG_26, TEXT, fill, Align::Left));
+        // (a 1.25 GHz channel's seven digits in smaller ones)
+        let big = if text4_width(fq.as_bytes(), &DIG_26) > wd - 10 { &DIG_17 } else { &DIG_26 };
+        w::field(lcd, x + 6, wd - 10, y + 20, y + 42, y + 40, fq.as_bytes(), &w::st(big, TEXT, fill, Align::Left));
         let mut t = Buf::<16>::new();
         tone_text(app.slot(slot).cfg().tx_tone, &mut t);
         if t.is_empty() {
@@ -33,13 +36,14 @@ fn side_card(app: &App, lcd: &mut impl Panel, x: i32, y: i32, slot: u8, f: crate
     });
 }
 
+#[inline(never)]
 pub(super) fn render_start(s: Crossband, app: &mut App, lcd: &mut impl Panel, batt: u8) {
     let c = app.set.xb;
     if app.dirty(1, Mix::new().h(&c.dir()).get()) {
         w::field(lcd, 8, 160, 21, 39, 34, b"Crossband repeater", const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
         w::field(lcd, 168, 64, 21, 39, 34, b"Transmit", const { &w::st(&UI_12, SUB, BG, Align::Right) });
         lcd.fill(0, 40, 240, 1, LINE);
-        ferrite_ui::canvas::banded(lcd, 110, 71, 20, 14, BG, |lcd| match c.dir() {
+        ferrite_ui::canvas::banded(lcd, 110, 71, 20, 14, BG, move |lcd| match c.dir() {
             1 => parts::arrow(lcd, 112, 78, 16, 3, GREEN),
             2 => parts::arrow(lcd, 112, 78, 16, 2, GREEN),
             _ => parts::arrow2(lcd, 111, 78, 18, SUB),
@@ -76,7 +80,7 @@ pub(super) fn render_start(s: Crossband, app: &mut App, lcd: &mut impl Panel, ba
     let dv = dir_value(&c);
     if app.dirty(11, Mix::new().h(&dir_foc).b(dv).get()) {
         let (border, fill, lc) = if dir_foc { (BLUE, FOCUS, BLUE) } else { (LINE, SURFACE, SUB) };
-        ferrite_ui::canvas::banded(lcd, 6, 172, 228, 20, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 6, 172, 228, 20, BG, move |lcd| {
             lcd.fill_r(6, 172, 228, 20, 2, fill);
             lcd.frame_r(6, 172, 228, 20, 2, border);
             w::field(lcd, 12, 68, 174, 190, 186, b"Direction", &w::st(&UI_12, lc, fill, Align::Left));
@@ -88,7 +92,7 @@ pub(super) fn render_start(s: Crossband, app: &mut App, lcd: &mut impl Panel, ba
     let fail = checks(app, batt, &mut out);
     // grid_cell uses R_ROW + i: the settings occupy regions 5-10, direction uses 11.
     if app.dirty(12, Mix::new().h(&out).get()) {
-        ferrite_ui::canvas::banded(lcd, 6, 195, 228, 68, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 6, 195, 228, 68, BG, move |lcd| {
             lcd.fill_r(6, 195, 228, 68, 3, SURFACE);
             for (i, (k, t)) in out.iter().enumerate() {
                 let y = 197 + 16 * i as i32;
@@ -102,17 +106,18 @@ pub(super) fn render_start(s: Crossband, app: &mut App, lcd: &mut impl Panel, ba
                     }
                 }
                 let col = if *k == Check::Fail { RED } else { TEXT };
-                w::field(lcd, 26, 206, y, y + 16, y + 13, t.as_bytes(), &w::st(&UI_12, col, SURFACE, Align::Left));
+                w::field(lcd, 25, 208, y, y + 16, y + 13, t.as_bytes(), &w::st(&UI_12, col, SURFACE, Align::Left));
             }
         });
         let (bg, fg, t): (u16, u16, &[u8]) = if fail.is_some() { (LINE, SUB, b"Can't start yet") } else { (GREEN, BLUE_FG, b"# Start") };
-        ferrite_ui::canvas::banded(lcd, 6, 266, 228, 24, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 6, 266, 228, 24, BG, move |lcd| {
             lcd.fill_r(6, 266, 228, 24, 2, bg);
             w::field(lcd, 16, 208, 268, 288, 283, t, &w::st(&UI_12B, fg, bg, Align::Center));
         });
     }
 }
 
+#[inline(never)]
 pub(super) fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive, slots: &[ferrite_core::msg::SlotLive; crate::SLOTS]) {
     let c = app.set.xb;
     let passing = matches!(x.state, 1 | 2);
@@ -126,8 +131,8 @@ pub(super) fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive, sl
         let _ = uwrite!(t, "{}h {}m", m / 60, m % 60);
     }
     if app.dirty(1, Mix::new().h(&x.state).h(&t).get()) {
-        let (border, fill) = if passing { (GREEN, rgb565(0x10, 0x22, 0x16)) } else { (LINE, SURFACE) };
-        ferrite_ui::canvas::banded(lcd, 6, 25, 228, 22, BG, |lcd| {
+        let (border, fill) = if passing { (GREEN, ferrite_ui::theme::PASS_FILL) } else { (LINE, SURFACE) };
+        ferrite_ui::canvas::banded(lcd, 6, 25, 228, 22, BG, move |lcd| {
             lcd.fill_r(6, 25, 228, 22, 2, fill);
             lcd.frame_r(6, 25, 228, 22, 2, border);
             parts::dot(lcd, 14, 32, 7, if passing { RED } else { GREEN }, fill);
@@ -144,7 +149,7 @@ pub(super) fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive, sl
                 };
                 lcd.text4_rows(26 + wd, 41, state, &UI_12, SUB, fill, 27, 46);
             }
-            w::field(lcd, 180, 48, 27, 45, 41, t.as_bytes(), &w::st(&UI_12, TEXT, fill, Align::Right));
+            w::field(lcd, 178, 50, 27, 45, 41, t.as_bytes(), &w::st(&UI_12, TEXT, fill, Align::Right));
         });
     }
     // The sides: IN (S-meter) and OUT (its power level, or "Power reduced") while passing; what opens each
@@ -210,7 +215,7 @@ pub(super) fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive, sl
         }
     }
     if app.dirty(4, Mix::new().h(&passing).h(&(x.state == 2)).h(&c.dir()).get()) {
-        ferrite_ui::canvas::banded(lcd, 110, 75, 20, 14, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 110, 75, 20, 14, BG, move |lcd| {
             if passing {
                 parts::arrow(lcd, 112, 82, 16, if x.state == 1 { 3 } else { 2 }, GREEN);
             } else {
@@ -238,7 +243,7 @@ pub(super) fn render_running(app: &mut App, lcd: &mut impl Panel, x: &XbLive, sl
         line.set(b"No passes yet");
     }
     if app.dirty(5, Mix::new().h(&line).get()) {
-        ferrite_ui::canvas::banded(lcd, 0, 127, 240, 17, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 0, 127, 240, 17, BG, move |lcd| {
             if passing {
                 w::field(lcd, 8, 50, 127, 144, 140, b"Timeout", const { &w::st(&UI_12, SUB, BG, Align::Left) });
                 parts::bar(lcd, 60, 132, 88, 6, x.pass_s as u32, c.timeout_10s as u32 * 10, SUB, BG);
@@ -281,7 +286,7 @@ fn strip(app: &mut App, lcd: &mut impl Panel, region: usize, x: &XbLive, s1: u8,
         return;
     }
     let (y, h) = (146, 60);
-    ferrite_ui::canvas::banded(lcd, 6, y, 228, h, BG, |lcd| {
+    ferrite_ui::canvas::banded(lcd, 6, y, 228, h, BG, move |lcd| {
         lcd.fill_r(6, y, 228, h, 3, SURFACE);
         dir_label(lcd, 12, y + 13, s1, s2, SUB, SURFACE);
         w::field(lcd, 150, 78, y + 2, y + 16, y + 13, b"Last 30 min", const { &w::st(&UI_12, SUB, SURFACE, Align::Right) });

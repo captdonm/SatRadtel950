@@ -195,6 +195,8 @@ macro_rules! settings_fields {
             tx_hpf, preemph, rx_hpf, deemph, spk_gain,
             // 0.9.15's block (TONE-21.5's 0 7 5 8, SND-16's 0 7 5 9): new bytes go after it
             permit_vol, rx_gate,
+            // 0.9.17's (APRS-6.7's 0 4 8): new bytes go after it
+            msg_card,
         } }
     };
 }
@@ -421,7 +423,7 @@ pub(crate) const PERMIT_BYTES: usize = 1 + 4 * ferrite_core::permit::SLOTS;
 /// time, then 0 8 8 6 to 0 8 8 9's four filters), a byte each, and the bytes after them ([`SPK_GAIN_BYTES`], then [`BYTES_0915`]): a test
 /// that cuts a record to an older one's length cuts these too.
 #[cfg(test)]
-pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915;
+pub(crate) const KEYS_DIM_AF_BYTES: usize = 7 + SPK_GAIN_BYTES + BYTES_0915 + BYTES_0917;
 
 /// VOX-15.4: 0 8 3 2's Speaker mic gain, a byte after the audio filters (0.9.15's block follows).
 #[cfg(test)]
@@ -431,6 +433,10 @@ pub(crate) const SPK_GAIN_BYTES: usize = 1;
 /// the filters (counted in [`KEYS_DIM_AF_BYTES`] too, so a test that cuts back to the talk permit cuts them).
 #[cfg(test)]
 pub(crate) const BYTES_0915: usize = 2;
+
+/// 0.9.17's byte: 0 4 8's Message card (APRS-6.7), after 0.9.15's block (counted in [`KEYS_DIM_AF_BYTES`] too).
+#[cfg(test)]
+pub(crate) const BYTES_0917: usize = 1;
 
 /// The format of [`App::save_state`]; a reader of a different one keeps the defaults. 2 (decision 333): a slot's
 /// zone is 2 bytes; version 1's one byte (255 no zone, 254 Local) still reads, so a settings record copied over
@@ -466,6 +472,7 @@ impl App {
     /// The saved state back, at power on before the first draw. A slot on a channel reads that channel from the
     /// store again (edits not saved to it are gone, as on the radio); a channel that no longer exists leaves the
     /// slot on its VFO. Then the radio gets every slot again.
+    #[inline(never)]
     pub fn restore_state(&mut self, r: &mut dyn Source, store: &impl ChannelStore) {
         let (mut ver, mut n) = (0u8, 0u8);
         ver.load(r);
@@ -771,15 +778,15 @@ mod tests {
     /// with Tracker off and the port Bluetooth, so no radio starts beaconing on its own after the update.
     #[test]
     fn tracker_and_kiss_port_round_trip() {
-        let a = Settings { tracker: true, kiss_via: 1, ..Settings::DEFAULT };
+        let a = Settings { tracker: 1, kiss_via: 1, ..Settings::DEFAULT };
         let mut v = Vec2(std::vec::Vec::new());
         a.save(&mut v);
         let mut b = Settings::DEFAULT;
         b.load(&mut SliceSource(&v.0));
-        assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (true, 1, 1));
+        assert_eq!((b.tracker, b.kiss_via, b.aprs_select()), (1, 1, 1));
         let mut old = Settings::DEFAULT;
         old.load(&mut SliceSource(&v.0[..v.0.len() - 8 - EMAIL_MORE - PERMIT_BYTES - KEYS_DIM_AF_BYTES])); // 0.9.5's: no Tracker, KISS port, 0.9.6 mark, 0 4 2 5, ACARS frequency, tool, colour, airband display, e-mail's rest or talk permit
-        assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (false, 2, 0));
+        assert_eq!((old.tracker, old.kiss_via, old.aprs_select()), (0, 2, 0));
     }
 
     /// GPS-1.4: a radio keeps the setting it has. 0 6 1's byte is where the old on/off bool was, with Off and On

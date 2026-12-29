@@ -20,6 +20,7 @@ use crate::slot::Item;
 use crate::{App, Screen};
 use ferrite_core::keys::Key;
 use ferrite_ui::gfx::*;
+use ferrite_ui::fonts::BODY;
 use ferrite_ui::panel::Panel;
 use ferrite_ui::text::Buf;
 use ufmt::uwrite;
@@ -87,10 +88,8 @@ const SAVE: [(&str, &str, crate::text::Txt); 4] = [
 ];
 /// Owner card fields.
 const OWNER: [&str; 3] = ["Name", "Phone", "E-mail"];
-/// The owner card's multi-tap letters per digit key (KEY-12); the digit itself comes last. The callsign's are text
-/// entry's station callsign layout (capitals, digits, - and /: SETUP-12).
-const TAPS: [&[u8]; 10] = [b" 0", b".-/@1", b"ABC2", b"DEF3", b"GHI4", b"JKL5", b"MNO6", b"PQRS7", b"TUV8", b"WXYZ9"];
-/// Text entry's layouts ([`super::text::legend`]): the digits, the station callsign's capitals.
+/// Text entry's layouts ([`super::text::legend`]): the digits, the station callsign's capitals (capitals, digits, -
+/// and /: SETUP-12). The owner card's is `OWNER_KEYS`.
 const DIGIT_KEYS: u8 = 2;
 const CALL_KEYS: u8 = 6;
 
@@ -184,7 +183,7 @@ impl Setup {
         // Callsigns: capitals, digits, - and / only (SETUP-12).
         let set = match (digits, owner) {
             (true, _) => super::text::legend(DIGIT_KEYS, d),
-            (false, true) => TAPS[d as usize % 10],
+            (false, true) => super::text::legend(super::text::OWNER_KEYS, d),
             (false, false) => super::text::legend(CALL_KEYS, d),
         };
         let lower = self.flags & LOWER != 0;
@@ -203,6 +202,16 @@ impl Setup {
         };
         if ok {
             self.with(app, |s| (s.tap_key, s.tap_n, s.tap_at) = (d + 1, n, now));
+        }
+    }
+
+    /// Something is typed in the field with the focus: the callsign, or the owner card's line.
+    #[inline(always)]
+    fn typed(self, app: &App) -> bool {
+        match self.ask() {
+            Ask::Callsign => !app.set.callsign.is_empty(),
+            Ask::Owner => !app.set.owner_line(self.row as usize % 3).is_empty(),
+            _ => false,
         }
     }
 
@@ -295,6 +304,8 @@ impl View for Setup {
                 }
             }
             (Key::Left, Short | Repeat) if text => self.delete(app),
+            // KEY-12: the RM-08 has no ◀, so its EXIT deletes until nothing is left, then leaves as below
+            (Key::Exit, Short) if crate::UD_ONLY && self.typed(app) => self.delete(app),
             (Key::Left | Key::Right, Short | Repeat) => self.turn(app, if e.key == Key::Right { 1 } else { -1 }),
             (Key::Digit(d), Short) if text => self.tap(app, d),
             // KEY-12: * (marked _) is the space on the owner card (a callsign has none, SETUP-12).
@@ -345,8 +356,16 @@ impl View for Setup {
         layout::render(self, app, lcd, cx);
     }
 
-    fn hints(self, _: &App) -> Hints {
-        if self.flags & SINGLE != 0 {
+    fn hints(self, app: &App) -> Hints {
+        let single = self.flags & SINGLE != 0;
+        if crate::UD_ONLY && self.typed(app) {
+            // KEY-12 on the RM-08: EXIT deletes while there is something to delete
+            if single {
+                hints!("OK" "Done", "BACK" "Delete", "#" "Mode")
+            } else {
+                hints!("OK" "Next", "BACK" "Delete", "#" "Mode")
+            }
+        } else if single {
             hints!("OK" "Done", "BACK" "Back")
         } else if self.page == LAST {
             hints!("OK" "Start", "BACK" "Previous")
@@ -374,9 +393,13 @@ fn summary(app: &App, n: u16) -> [Buf<32>; 7] {
     s.tz_text(&mut tz);
     v[3].set(tz.as_bytes());
     if s.clock_gps {
-        v[3].push(b", from GPS");
+        v[3].push(b", GPS");
     }
     let _ = uwrite!(v[4], "{} \u{b7} {}", LAYOUTS.at(s.layout as usize % 3), THEMES.at(s.theme as usize % THEMES.len()));
+    // (too long for its row: the layout whole, not its colours)
+    if text4_width(v[4].as_bytes(), &BODY) > layout::LOOK_W {
+        v[4].set(LAYOUTS.at(s.layout as usize % 3).as_bytes());
+    }
     let mut bs = Buf::<16>::new();
     app.item_text(Item::BatterySave, true, &mut bs);
     v[5].set(bs.as_bytes());

@@ -23,7 +23,7 @@
 //!   a tone hint; the PIN entry's `pin` (digits as
 //!   stars); FM's `fm`, HF mode's `hf`, the band scope's `scope`, crossband's `xb`
 //!   with its `check`s, setup's `setup`, compose's `compose`, the GPS position page's `gps`, `pos` and `near`
-//!   (their option pages, grids and tiles as rows); and so on. A screen without its own lines yet shows only
+//!   (their option pages, grids and tiles as rows), Messages' `chat` with its `msg`s (APRS-61.10); and so on. A screen without its own lines yet shows only
 //!   the rest.
 //! - `hints "KEY" "label" ...`: the hint bar's pairs (under a toast, what it will show again); each key as the screen
 //!   prints it (`ferrite_ui::widgets::shown_key`: the RM-08's `Push`, `EXIT`, ...).
@@ -40,15 +40,19 @@ use crate::{App, Screen};
 use ferrite_core::freq::Freq10;
 use ferrite_core::keys::{self as k, Key};
 use ferrite_core::msg::{Device, LiveAll, SLOTS};
-use ferrite_ui::text::Buf;
+use ferrite_ui::text::{Buf, Hex};
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 
+/// The structured lines of the screens other than home (`row`, `sat`, `setup`, ...) are for the PC's UI tests: bench
+/// builds and the simulator have them. A user build's Live View reads the drawn texts (LINK-19.5), so it leaves them out.
+const SCREEN_LINES: bool = cfg!(any(feature = "bench", feature = "screen-readback", not(target_os = "none")));
+
 /// Line `i` of the description into `out`; false past the last.
-#[cfg(not(feature = "pixel-mirror"))]
+#[cfg(any(not(feature = "pixel-mirror"), feature = "screen-readback"))]
 pub fn line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &LiveAll, i: u16, out: &mut Line) -> bool {
     out.clear();
-    let mut d = Desc { want: i, n: 0, out, got: false, bare: false };
+    let mut d = Desc { want: i, n: 0, out, got: false, bare: false, all: None };
     describe(app, &Cx { live, dev, store: st }, &mut d);
     d.got
 }
@@ -56,34 +60,46 @@ pub fn line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &LiveAll, i:
 /// LINK-19.5: line `i` of the readback with the screen as drawn when `texts`: the description without the screen's
 /// own lines (its rows, values, help: the drawing says them), then `t` lines (see [`Listener`]); as [`line`] without
 /// `texts`, and for home's default layout, which keeps its structured cards (its meters and card shapes aren't text).
-#[cfg(not(feature = "pixel-mirror"))]
+#[cfg(any(not(feature = "pixel-mirror"), feature = "screen-readback"))]
 pub fn line_all<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll, texts: bool, i: u16, out: &mut Line) -> bool {
-    // Home's default layout keeps its structured cards; its other two (HOME-3) and Low Power Mode's are sent as drawn
-    if !texts || matches!(app.screen, Screen::Home) && app.home_layout() == 0 && !app.lpm_home() {
-        return line(app, st, dev, live, i, out);
-    }
     out.clear();
-    let mut d = Desc { want: i, n: 0, out, got: false, bare: true };
-    describe(app, &Cx { live, dev, store: st }, &mut d);
-    if d.got {
-        return true;
-    }
-    let base = d.n;
-    let mut d = Desc { want: i.wrapping_sub(base), n: 0, out: d.out, got: false, bare: true };
-    let mut l = Listener { d: &mut d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: ferrite_ui::theme::map_bg(ferrite_ui::gfx::BG) };
-    app.render_texts(&mut l, live, dev, st);
+    let mut d = Desc { want: i, n: 0, out, got: false, bare: false, all: None };
+    all_lines(app, &Cx { live, dev, store: st }, texts, &mut d);
     d.got
+}
+
+/// Every line of [`line_all`] in order, to `f`, from one description of the screen (LINK-47): a line at a time
+/// described it all again for each, and a page that searches the channels cost seconds (the Zones page's preview, a
+/// watchdog restart with Live View open on a full radio). `buf` is the line being written.
+#[cfg(any(not(feature = "pixel-mirror"), feature = "screen-readback"))]
+pub fn each_line<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, live: &LiveAll, texts: bool, buf: &mut Line, f: &mut dyn FnMut(&[u8])) {
+    buf.clear();
+    let mut d = Desc { want: 0, n: 0, out: buf, got: false, bare: false, all: Some(f) };
+    all_lines(app, &Cx { live, dev, store: st }, texts, &mut d);
+    d.end();
+}
+
+#[cfg(any(not(feature = "pixel-mirror"), feature = "screen-readback"))]
+#[inline(never)]
+fn all_lines<S: ChannelStore>(app: &mut App, cx: &Cx<S>, texts: bool, d: &mut Desc) {
+    // Home's default layout keeps its structured cards; its other two (HOME-3) and Low Power Mode's are sent as drawn
+    d.bare = texts && !(matches!(app.screen, Screen::Home) && app.home_layout() == 0 && !app.lpm_home());
+    describe(app, cx, d);
+    if d.bare && (!d.got || d.all.is_some()) {
+        let mut l = Listener { d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: ferrite_ui::theme::map_bg(ferrite_ui::gfx::BG) };
+        app.render_texts(&mut l, cx.live, cx.dev, cx.store);
+    }
 }
 
 /// The pixel mirror's build (`pixel-mirror`, the RM-08: its USB carries the screen's pixels, LINK-18): no description
 /// of the screen; the readback's screen lines are refused by their callers.
-#[cfg(feature = "pixel-mirror")]
+#[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
 pub fn line<S: ChannelStore>(_app: &App, _st: &S, _dev: &Device, _live: &LiveAll, _i: u16, out: &mut Line) -> bool {
     out.clear();
     false
 }
 
-#[cfg(feature = "pixel-mirror")]
+#[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
 pub fn line_all<S: ChannelStore>(_app: &mut App, _st: &S, _dev: &Device, _live: &LiveAll, _texts: bool, _i: u16, out: &mut Line) -> bool {
     out.clear();
     false
@@ -264,6 +280,9 @@ fn font_id(f: &'static ferrite_ui::font4::Font4) -> u8 {
     all.iter().position(|a| core::ptr::eq(*a, f)).map_or(15, |i| i as u8)
 }
 
+/// Takes each line as it is written.
+type Lines<'a> = &'a mut dyn FnMut(&[u8]);
+
 /// One line of the description is wanted: the others are counted, not written.
 struct Desc<'a> {
     want: u16,
@@ -272,11 +291,26 @@ struct Desc<'a> {
     got: bool,
     /// Without the screen's own lines (LINK-19.5: the screen as drawn follows).
     bare: bool,
+    /// Every line is wanted, each given here once written ([`each_line`]).
+    all: Option<Lines<'a>>,
 }
 
 impl Desc<'_> {
+    /// The line written goes ([`each_line`]).
+    fn end(&mut self) {
+        if let Some(f) = self.all.as_mut().filter(|_| self.n > 0) {
+            f(self.out.as_bytes());
+            self.out.clear();
+        }
+    }
+
     /// The next line: Some(its buffer) if it is the one wanted.
     fn ln(&mut self) -> Option<&mut Line> {
+        if self.all.is_some() {
+            self.end();
+            self.n += 1;
+            return Some(self.out);
+        }
         let me = self.n == self.want;
         self.n += 1;
         if me {
@@ -488,7 +522,7 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 l.push(b" after=hang");
             } else {
                 l.push(b" after=fault");
-                let _ = uwrite!(l, " pc=0x{:x}", cx.dev.restart[0]);
+                let _ = uwrite!(l, " pc=0x{}", Hex::small(cx.dev.restart[0]));
             }
             kn(l, "in_a_row", cx.dev.restart[1]);
             hang_place(l, cx.dev.hung_at, cx.dev.hung_band);
@@ -569,7 +603,11 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
     }
     if !d.bare {
-        body(app, cx, d);
+        if SCREEN_LINES {
+            body(app, cx, d);
+        } else if matches!(app.screen, Screen::Home) {
+            home_lines(app, cx, d);
+        }
     }
     if let Some(l) = d.ln() {
         l.push(b"hints");
@@ -616,18 +654,21 @@ fn table<S: ChannelStore>(app: &App, cx: &Cx<S>, t: &screens::table::Table<()>, 
     }
 }
 
+fn home_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
+    for s in 0..SLOTS as u8 {
+        card(app, cx, s, d);
+        bcast_line(app, cx, s, d);
+    }
+    aprs_card_line(app, cx, d);
+    aprs_sq_line(app, cx, d);
+}
+
 /// What each screen adds: the same values its `render` draws.
+#[inline(never)]
 fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
     use screens::*;
     match app.screen {
-        Screen::Home => {
-            for s in 0..SLOTS as u8 {
-                card(app, cx, s, d);
-                bcast_line(app, cx, s, d);
-            }
-            aprs_card_line(app, cx, d);
-            aprs_sq_line(app, cx, d);
-        }
+        Screen::Home => home_lines(app, cx, d),
         Screen::Quick(qk) => {
             if quick::fm_rows(app) {
                 // BCR-28, BCR-31: FM's own rows, then the saved stations and More
@@ -744,6 +785,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kq(l, "kept", crate::text::load(kept).as_bytes());
             }
         }
+        #[cfg(not(target_os = "none"))]
         Screen::Coming(c) => {
             if let Some(l) = d.ln() {
                 let mut h = Buf::<32>::new();
@@ -817,11 +859,11 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kq(l, "note", note.as_bytes());
             }
         }
-        Screen::ToneSearch(ts) => {
+        Screen::Probe(ts) if !ts.count => {
             // TSRCH-2: the tone found ("" while searching), the slot's signal, the question, the last hits
             if let Some(l) = d.ln() {
                 let mut t = Buf::<16>::new();
-                crate::slot::tone_text(ts.shown(app, cx.live), &mut t);
+                crate::slot::tone_text(ts.shown(app, cx.live).tone, &mut t);
                 l.push(b"tsearch");
                 slot_word(l, ts.slot);
                 kq(l, "found", t.as_bytes());
@@ -854,14 +896,25 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 kn(l, "length", fx.secs() as u32);
             }
         }
-        Screen::Counter(c) => {
-            // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held
+        Screen::Probe(c) => {
+            // TSRCH-6, TSRCH-11: the frequency (0 while listening) and level shown, live or the last hit's, held;
+            // TSRCH-18: its tone ("" not known, "none"), and whether it asks about TX
             if let Some(l) = d.ln() {
-                let (f, rssi, now) = c.shown(app, cx.live);
+                let sh = c.shown(app, cx.live);
+                let (f, rssi, now) = (sh.f, sh.rssi, sh.now);
                 l.push(b"counter freq=");
                 mhz(l, f);
                 kq(l, "s", if f == 0 { Buf::new() } else { w::s_text(rssi) }.as_bytes());
                 kns(l, "meter live hold", &[if f == 0 { 0 } else { w::meter_level(rssi) as u32 }, now as u32, c.hold as u32]);
+                let mut t = Buf::<16>::new();
+                match sh.word() {
+                    Some(w) => crate::slot::tone_text(w, &mut t),
+                    None if sh.tone != 0 => t.set(b"none"),
+                    None => {}
+                }
+                kq(l, "tone", t.as_bytes());
+                kn(l, "ask", c.ask_tx as u32);
+                kn(l, "raw", c.measured(cx.live)); // as measured, 10 Hz units (0: nothing live, or held)
             }
         }
         Screen::Permit(p) => {
@@ -992,6 +1045,7 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 }
             }
         }
+        Screen::Msgs(s) => chat_lines(app, cx, &s, d),
         // APRS-59.8: the Traffic page's rows on the page, as the screen says them, uncut:
         // `traffic "VE7GPL-1 > TEST" "\"6\"" "4 min"`, with ` sel` on the selected one
         Screen::AprsTraffic(st) => {
@@ -1010,6 +1064,25 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                 }
             });
         }
+        // APRS-60.8: the map, as the screen says it: `map show=both rings="5 10 15 km" aprs=9 channels=5 farther=2
+        // name="VA3TCJ" dist="2.9 km" dir="S 160°" more="1 h 40 ago"`; `map position=0` without a position
+        Screen::Map(m) => {
+            if let Some(l) = d.ln() {
+                l.push(b"map");
+                match screens::map::shown(m, app, cx.store) {
+                    Some(s) => {
+                        l.push(b" show=");
+                        l.push(s.show.as_bytes());
+                        kq(l, "rings", s.rings.as_bytes());
+                        kns(l, "aprs channels farther", &s.counts);
+                        for (k, v) in ["name", "dist", "dir", "more"].into_iter().zip(&s.about) {
+                            kq(l, k, v.as_bytes());
+                        }
+                    }
+                    None => kn(l, "position", 0),
+                }
+            }
+        }
         // APRS-53: the Sent page's rows on the page: `row 0 "4 min ago" "by VE3RSB-1"`, `grey` when not heard back
         Screen::AprsSent(st) => {
             let data = cx.store.data();
@@ -1022,6 +1095,67 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         }
         _ => {}
     }
+}
+
+/// Messages (APRS-61.10). The list: `chat page="list" stations=3 new=1 sel=0`, then its rows on the page, as the screen
+/// says them, uncut: `msg "VE3KPW-9 Mike" "On my way" "14:30" "1 new" sel` (with `tag="Page"` or `tag="CQ"` first for
+/// the pages' row and a message to everyone). A conversation: `chat page="talk" with="VE3KPW-9" n=2 new=0 sel=0`, then
+/// the messages from the one at the page's bottom up: `msg in "On my way" "14:30" sel`, `msg out "Where are you?"
+/// "14:28 acked"`. A message to everyone, opened: `chat page="notice" from="VE7GPL-7" to="CQ" text="anyone on?"`.
+fn chat_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, s: &screens::msgs::Msgs, d: &mut Desc) {
+    use screens::msgs::{list_new, list_row, row_news, talk_meta};
+    let (data, clock) = (cx.store.data(), cx.dev.clock_min);
+    let c = &app.chat;
+    if let Some(l) = d.ln() {
+        l.push(b"chat");
+        if s.notice() {
+            kq(l, "page", b"notice");
+            if let Some(n) = data.notice(s.cur.sel) {
+                kq(l, "from", n.from.as_bytes());
+                kq(l, "to", n.to.as_bytes());
+                kq(l, "text", n.text.as_bytes());
+            }
+            return;
+        }
+        kq(l, "page", if s.open { b"talk" } else { b"list" });
+        if s.open {
+            kq(l, "with", c.peer.as_bytes());
+            kns(l, "n new sel", &[c.n as u32, c.unread() as u32, s.cur.sel as u32]);
+        } else {
+            kns(l, "stations new sel", &[c.stations as u32, list_new(app, data) as u32, s.cur.sel as u32]);
+        }
+    }
+    if s.notice() {
+        return;
+    }
+    if s.open {
+        for k in s.cur.top..c.n.min(s.cur.top + s.shown(app, data, clock)) {
+            if let (Some(m), Some(l)) = (c.msg(k).and_then(|i| data.message(i)), d.ln()) {
+                l.push(if m.inbound { b"msg in " } else { b"msg out " });
+                q(l, m.text.as_bytes());
+                sq(l, talk_meta(app, &m, clock).0.as_bytes());
+                if k == s.cur.sel {
+                    l.push(b" sel");
+                }
+            }
+        }
+        return;
+    }
+    let news = row_news(app, s.cur.top, data);
+    s.cur.rows(c.rows(), screens::lists::ROWS2, &|_| true, |r, i| {
+        if let (Some(t), Some(l)) = (list_row(app, i, news[r], data, clock), d.ln()) {
+            l.push(b"msg");
+            if !t.tag.is_empty() {
+                kq(l, "tag", t.tag.as_bytes());
+            }
+            for b in [t.title.as_bytes(), t.sub.as_bytes(), t.time.as_bytes(), t.state.as_bytes()] {
+                sq(l, b);
+            }
+            if i == s.cur.sel {
+                l.push(b" sel");
+            }
+        }
+    });
 }
 
 /// ACARS (chapter 27b, ACARS-9): `acars page=list n=10 sel=0 freq=131.550 [slot=A] [scan=131.725] strip=0 airlines=10 text=0 radio=1` (text:
@@ -1185,6 +1319,11 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
         if let Some(dc) = app.sat_decoder() {
             l.push(if dc == ferrite_core::sat::Decoder::Sstv { b" dec=\"SSTV\"" } else { b" dec=\"APRS\"" });
         }
+        // SAT-14.5: the picture coming in
+        if let Some((mode, n, _)) = screens::sat::receiving(app) {
+            kq(l, "rx", mode.as_bytes());
+            kn(l, "rx_lines", n as u32);
+        }
     }
 }
 
@@ -1273,6 +1412,7 @@ fn xb_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, c: screens::xb::Crossband, d
 /// The zones page (CHAN-27 to CHAN-30): `head`, the Nearby row and the zone rows on the page (`row 0 "name" "value"`
 /// with `kind=nearby` or `kind=zone` and `chips="A SCAN HID"`), the preview (`preview "NAME" "state"`, a `pvrow
 /// "name" "place" "freq"` per channel, `pvfoot "..."`); the zone editor's rows as a list's.
+#[inline(never)]
 fn zones_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, z: screens::zones::Zones, d: &mut Desc) {
     use screens::zones::*;
     let st = cx.store;
@@ -1287,7 +1427,7 @@ fn zones_lines<S: ChannelStore>(app: &App, cx: &Cx<S>, z: screens::zones::Zones,
         l.push(b"head ");
         q(l, head_text(st).as_bytes());
     }
-    let near = nearby_now(app, st);
+    let near = nearby(app, st);
     let on_near = z.on_nearby() && near.is_some();
     if let Some(n) = near {
         if let Some(l) = d.ln() {
@@ -1519,6 +1659,10 @@ fn card<S: ChannelStore>(app: &App, cx: &Cx<S>, s: u8, d: &mut Desc) {
     let pl = screens::home::place_now(app, s, cx.live, cx.store);
     let fits = match app.home_layout() {
         2 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } => screens::layouts::place_fits(pl.as_bytes(), t.as_bytes(), crate::screens::transmit::power_name(app, s).as_bytes()),
+        // the watch layout's big card: after a split's TX frequency where it fits (ferrite#682)
+        0 if const { ferrite_ui::panel::W <= ferrite_ui::panel::H } && s == app.active => {
+            !name.is_empty() && screens::home::place_beside(app.label(s, app.shown_freq(s, cx.live)), screens::home::split_tx(&cfg, lv.scanning).as_bytes(), pl.as_bytes(), ferrite_ui::panel::W - 14)
+        }
         0..=2 => !name.is_empty(),
         _ => false,
     };
@@ -1577,8 +1721,7 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Emergency(_) => "Emergency",
         Screen::Scan(_) => "Scan",
         Screen::Scope(_) => "Scope",
-        Screen::ToneSearch(_) => "ToneSearch",
-        Screen::Counter(_) => "Counter",
+        Screen::Probe(p) => if p.count { "Counter" } else { "ToneSearch" },
         Screen::Crossband(_) => "Crossband",
         Screen::Squelch(_) => "Squelch",
         Screen::Permit(_) => "Permit",
@@ -1592,12 +1735,14 @@ pub fn id(s: Screen) -> &'static str {
         Screen::Hf(_) => "Hf",
         Screen::Alert(_) => "Alert",
         Screen::MsgCard(_) => "MsgCard",
+        #[cfg(not(target_os = "none"))]
         Screen::Coming(_) => "Coming",
         Screen::Log(_) => "Log",
         Screen::Options(_) => "Options",
         Screen::Aprs(_) => "Aprs",
         Screen::AprsSent(_) => "AprsSent",
         Screen::AprsTraffic(_) => "AprsTraffic",
+        Screen::Map(_) => "Map",
         Screen::Msgs(_) => "Msgs",
         Screen::Compose(_) => "Compose",
         Screen::QuickMsgs(_) => "QuickMsgs",
@@ -1675,6 +1820,7 @@ pub fn key_line(i: u16, out: &mut Line) -> bool {
 /// Console's debug info: the build, the MCU, the SPI flash and the store's mount, calibration, the chips, what is
 /// stored, power, GPS, Bluetooth and the last restart. No callsign, position or other personal data. False past the
 /// last line.
+#[inline(never)]
 pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &mut Line) -> bool {
     use ferrite_core::msg::{CalFault, CalState};
     let t = &dev.selftest;
@@ -1689,7 +1835,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             kns(l, "official tx bench dry region", &[ferrite_core::OFFICIAL as u32, dev.tx_built as u32, dev.bench as u32, app.dry_tx() as u32, app.set.region as u32]);
         }
         1 => {
-            let _ = uwrite!(l, "mcu idcode=0x{:x}", t.idcode);
+            let _ = uwrite!(l, "mcu idcode=0x{}", Hex::small(t.idcode));
             kn(l, "ok", t.mcu_ok as u32);
             l.push(b" uid=");
             q(l, &ferrite_core::uid::text(t.uid));
@@ -1700,7 +1846,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             kns(l, "stack_free ram_statics decoder_gap", &[dev.stack_free, dev.ram_statics, dev.decoder_gap_ms]);
         }
         2 => {
-            let _ = uwrite!(l, "flash id=0x{:x}", t.flash_id);
+            let _ = uwrite!(l, "flash id=0x{}", Hex::small(t.flash_id));
             kn(l, "mb", t.flash_mb as u32);
             l.push(match t.store {
                 1 => b" store=mounted".as_slice(),
@@ -1724,7 +1870,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
             let _ = uwrite!(l, " battery_trim={}", t.battery_trim);
         }
         4 => {
-            let _ = uwrite!(l, "chips bk4829=0x{:x}", t.chips);
+            let _ = uwrite!(l, "chips bk4829=0x{}", Hex::small(t.chips as u32));
             kn(l, "si4732", t.si4732 as u32);
             l.push(b" si_rev=");
             let rev = t.si_rev.map(|c| if c.is_ascii_graphic() { c } else { b'.' });
@@ -1758,7 +1904,7 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
                 _ => b" after=fault",
             });
             if dev.restart[0] > 1 {
-                let _ = uwrite!(l, " pc=0x{:x}", dev.restart[0]);
+                let _ = uwrite!(l, " pc=0x{}", Hex::small(dev.restart[0]));
             }
             kn(l, "in_a_row", dev.restart[1]);
             hang_place(l, dev.hung_at, dev.hung_band);
@@ -1766,4 +1912,22 @@ pub fn radio_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, i: u16, l: &
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferrite_ui::panel::Panel;
+
+    /// SAFE-8.3: the readback's text listener is off the screen, so the regions drawn for it go straight through and
+    /// no band buffer (3.75 KB) is made under `App::render_texts`. `tools/stackcheck.py` leaves the bands out of that
+    /// path on this account (its `NOT_UNDER`): were the listener on the screen, the readback would stack a band on
+    /// the link's frames.
+    #[test]
+    fn readback_panel_is_offscreen() {
+        let mut out = Line::new();
+        let mut d = Desc { want: 0, n: 0, out: &mut out, got: false, bare: true, all: None };
+        let l = Listener { d: &mut d, k: 0, row: None, open: false, on: false, style: (0, 0, 0), win: (0, 0, 0, 0), bg: 0 };
+        assert!(l.offscreen());
+    }
 }

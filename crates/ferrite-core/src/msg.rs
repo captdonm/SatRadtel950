@@ -40,10 +40,6 @@ pub const fn scope_rx(mode: u8) -> (bool, bool) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioCmd {
-    /// Receive on a frequency (the Radio task picks the chip and path from the band).
-    Tune(Freq10),
-    /// Squelch level 0-9.
-    Squelch(u8),
     /// Battery Save: the receiver sleep cycle.
     BatterySave(crate::rxsleep::Level),
     /// A key or knob: counts as activity for receiver sleep.
@@ -259,7 +255,7 @@ pub struct XbCfg {
     /// The two slots, 0-2 each.
     pub side1: u8,
     pub side2: u8,
-    /// 0 low, 1 mid (XB-3: never above mid).
+    /// 0 low, 1 mid, as set: what keys is [`XbCfg::level`].
     pub power: u8,
     /// Per-pass timeout in 10 s units (30 s - 10 min).
     pub timeout_10s: u8,
@@ -271,6 +267,14 @@ pub struct XbCfg {
 }
 
 impl XbCfg {
+    /// XB-3: the power a pass keys at, the setting under the radio's cap ([`crate::model::XB_TOP_POWER`]): a Mid stored
+    /// by an earlier build keys Low on the RM-08.
+    #[inline(always)]
+    #[allow(clippy::unnecessary_min_or_max)] // the RM-08's cap is 0
+    pub fn level(&self) -> u8 {
+        self.power.min(crate::model::XB_TOP_POWER)
+    }
+
     pub const TONE_GATE: u8 = 1;
     pub const ID: u8 = 2;
     pub const SPEAKER: u8 = 4;
@@ -381,7 +385,6 @@ pub enum DspCmd {
     /// the DSP task sends its blocks. The `AUDIO` request's mode: 0 off, 1 the 12 kHz µ-law stream, 2 or 3 the bench's
     /// raw stream (LINK-13.9, [`crate::rawaudio`]).
     Audio(u8),
-    Beep { hz: u16, ms: u16 },
     /// TERM-44 (decision 315, a bench test): the receive level meter on (zeroed) or off; the capture runs for it too.
     /// Only a bench build sends it.
     Meter(bool),
@@ -413,6 +416,8 @@ pub const AFTER_TX_MS: u32 = 5000;
 pub enum DecoderKind {
     Off,
     Afsk,
+    /// Not in the radio yet (`decoders::Decoder::Dsc`).
+    #[cfg(not(target_os = "none"))]
     Dsc,
     /// DEC-25: keyed-tone Morse on the slot heard ([`DspCmd::Cw`]); never while APRS wants the slot (DEC-18).
     Cw,
@@ -475,7 +480,7 @@ pub struct SlotLive {
 }
 
 /// All three slots, published by the Radio task as one snapshot; [`Live`] stays the single-receiver view.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct LiveAll {
     pub slots: [SlotLive; SLOTS],
     pub rx_asleep: bool,
@@ -501,6 +506,25 @@ pub struct LiveAll {
     /// position, 0 for none (so the default is none); the UI answers with [`RadioCmd::ScanEntry`]. Read it with
     /// [`LiveAll::wanted`].
     pub want: u16,
+}
+
+impl PartialEq for LiveAll {
+    /// Field by field, as derived, in one place: 730 B of code each time it was inlined.
+    #[inline(never)]
+    fn eq(&self, o: &LiveAll) -> bool {
+        let LiveAll { slots, rx_asleep, chips, tx, dropped, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want } = self;
+        *slots == o.slots
+            && *rx_asleep == o.rx_asleep
+            && *chips == o.chips
+            && *tx == o.tx
+            && *dropped == o.dropped
+            && *aprs_sq == o.aprs_sq
+            && *mode == o.mode
+            && *lease_drops == o.lease_drops
+            && *relay_held == o.relay_held
+            && *bcast_heard == o.bcast_heard
+            && *want == o.want
+    }
 }
 
 /// Transmit now (TX-22).
@@ -952,7 +976,8 @@ pub enum ModeLive {
     /// or relay state, SCOPE-5), else dBm + 160, averaged with the last sweep (SCOPE-4). While listening,
     /// `listen` is the frequency and `open` its squelch; the bars hold still.
     Scope { centre: Freq10, bars: [u8; SCOPE_BARS], n: u8, sweeps: u8, listen: Freq10, open: bool },
-    /// Tone search: the tone word found (0 = searching); counter: the strongest frequency (0 = none) and level.
+    /// Tone search: the tone word found (0 = searching); counter: the strongest frequency as read (0 = none),
+    /// its level, and its tone (0 not known yet, `counttone::NONE` none heard: TSRCH-18).
     Probe { freq: Freq10, rssi: i16, tone: u16 },
     /// FM broadcast: frequency (10 kHz), RDS station name and the last complete radio text (all 64 characters,
     /// NUL-padded: BCR-30), level (dBuV), SNR (dB), the stereo pilot, and whether it is on the speaker now (no

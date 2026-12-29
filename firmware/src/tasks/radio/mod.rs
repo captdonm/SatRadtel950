@@ -264,10 +264,8 @@ struct Radio {
     /// When the battery was last read (PWR-20).
     bat_at: Option<u32>,
     si: Si4732<SiBus>,
-    wire: Wire,
-    cs: [Out; 2],
-    /// PWR-26.16: each chip's register shadow, kept by [`Radio::chip`]'s writes.
-    shadow: [shadow::Shadow; 2],
+    /// The two BK4829s, each on its bus ([`Radio::chip`]).
+    bk: [Bk4829<shadow::ChipBus>; 2],
     chips: u8,
     live: LiveAll,
     save: RxSleep,
@@ -497,6 +495,8 @@ struct Counter {
     since: u32,
     last: Option<Freq10>,
     pair: tonegen::CounterPair,
+    /// The tone on the carrier counted (TSRCH-18).
+    tone: ferrite_core::counttone::Follow,
 }
 
 /// The BK4829's SAME receiver (DEC-19): on the chip of a slot tuned to a weather channel, the burst being put
@@ -671,8 +671,15 @@ const COUNTER_SLOT: u8 = 4;
 /// AM (and SW, SSB, CW) PA7 = PC5 = 1, the LNA path.
 fn si_input(mode: SiMode) {
     let [a, b] = radio_chip::si_input(mode != SiMode::Fm);
+    si_pins(a, b);
+}
+
+/// PA7 and PC5; the RM-08 has only PA7 (high but for FM broadcast, as its stock), so `b` reaches no pin there.
+fn si_pins(a: bool, b: bool) {
     SI_IN[0].write(a);
-    SI_IN[1].write(b);
+    if ferrite_core::model::MODEL.id != 2 {
+        SI_IN[1].write(b);
+    }
 }
 
 /// The boot check of the SI4732: reset pulse, FM power-up, ready within 500 ms, its revision read, then powered
@@ -732,8 +739,7 @@ impl Radio {
                 self.si.power_down(d)?;
                 SI_RST.write(false); // PWR-23: held in reset while off, as after the boot probe
                 // BCR-20: leaving broadcast puts stock's radio state, PA7 = 1, PC5 = 0 (it stayed 0/0 after FM)
-                SI_IN[0].write(true);
-                SI_IN[1].write(false);
+                si_pins(true, false);
             }
             return Ok(0);
         }
@@ -746,8 +752,39 @@ impl Radio {
         }
     };
     if self.si.mode() != Some(mode) {
+        self.si_up_in(mode).await?;
+        // DEC-7.2 (ferrite#583): the crystal's settling through the decoders' turns, as a sound's wait, so a page
+        // or SAME header on slot C keeps its FIFO read while the broadcast comes on
+        self.sound_wait(500_000).await;
+        self.si.volume(SI_VOLUME, d)?; // BCR-7: the volume knob is analog, after the chip
+        if mode == SiMode::Fm {
+            let _ = self.si.rds_on(d); // BCR-2: station name and radio text
+        }
+        si_apply(&mut self.si, self.si_opts)?;
+        // BCR-6 (ferrite#679): the chip powers up unmuted (RX_HARD_MUTE 0), so it starts hard-muted, as stock mutes
+        // it whenever it isn't heard; `bcast_audio` unmutes it on its next tick if it plays. Without this a muted
+        // broadcast slot left it playing, and each time another slot or the key-up's end opened the speaker the
+        // broadcast came through with it.
+        self.si.mute(true, d)?;
+        self.si_heard = false;
+        self.live.bcast_heard = false;
+    }
+    // HF-19: HF mode's AM starts here too (from power-up, or on a chip the broadcast already had in AM, muted or not),
+    // and no tick unmutes it in HF mode, so it plays at once (it was silent in 0.9.17)
+    if !radio_chip::si_starts_muted(self.hf.is_some()) {
+        self.si.mute(false, d)?;
+    }
+    if let Some(f) = freq {
+        self.si.tune_start(f, Sideband::Usb, d)?;
+    }
+    self.si_tuned().await
+}
+
+    /// The SI4732 powered up in `mode` from whatever it did: off, stock's input path for the mode, a reset pulse,
+    /// POWER_UP, and it answers.
+    async fn si_up_in(&mut self, mode: SiMode) -> Result<(), si4732::Error> {
         if self.si.mode().is_some() {
-            self.si.power_down(d)?;
+            self.si.power_down(&mut BusyDelay)?;
         }
         si_input(mode);
         SI_RST.write(false);
@@ -762,30 +799,23 @@ impl Radio {
             }
             Timer::after_millis(5).await;
         }
-        // DEC-7.2 (ferrite#583): the crystal's settling through the decoders' turns, as a sound's wait, so a page
-        // or SAME header on slot C keeps its FIFO read while the broadcast comes on
-        self.sound_wait(500_000).await;
-        self.si.volume(SI_VOLUME, d)?; // BCR-7: the volume knob is analog, after the chip
-        if mode == SiMode::Fm {
-            let _ = self.si.rds_on(d); // BCR-2: station name and radio text
-        }
-        si_apply(&mut self.si, self.si_opts)?;
+        Ok(())
     }
-    if let Some(f) = freq {
-        self.si.tune_start(f, Sideband::Usb, d)?;
-    }
-    // MODE-7: a plain tune completes in tens of ms; never longer than SI_TUNE_MAX_MS here.
-    let t0 = now_ms();
-    loop {
-        if let Some(t) = self.si.tune_poll(d)? {
-            return Ok(t.freq);
+
+    /// The tune just started, done: where the receiver is. MODE-7: a plain tune completes in tens of ms; never longer
+    /// than SI_TUNE_MAX_MS here.
+    async fn si_tuned(&mut self) -> Result<u16, si4732::Error> {
+        let t0 = now_ms();
+        loop {
+            if let Some(t) = self.si.tune_poll(&mut BusyDelay)? {
+                return Ok(t.freq);
+            }
+            if now_ms() - t0 > SI_TUNE_MAX_MS {
+                return Err(si4732::Error::Timeout);
+            }
+            Timer::after_millis(10).await;
         }
-        if now_ms() - t0 > SI_TUNE_MAX_MS {
-            return Err(si4732::Error::Timeout);
-        }
-        Timer::after_millis(10).await;
     }
-}
 }
 
 /// BCR-32, HF-35 (decision 292): the receive settings for the mode the SI4732 runs in. FM: de-emphasis by region
@@ -828,7 +858,7 @@ fn si_apply(si: &mut Si4732<SiBus>, o: SiOpts) -> Result<(), si4732::Error> {
 #[inline(never)]
 fn start_chips(r: &mut Radio) {
     for n in 0..2u8 {
-        let found = r.wire.detect(&mut r.cs[n as usize]).is_some();
+        let found = r.bk[n as usize].bus().detect();
         if found {
             r.chips |= 1 << n;
             r.chip(n).init();
@@ -843,11 +873,11 @@ fn start_chips(r: &mut Radio) {
     // PWR-26.12: found and set up at stock's speed; then Ferrite's, kept only if every chip reads its ID right at
     // it eight times running.
     use bk4829::wire::{HALF_US, ID, READ_NS, WRITE_NS};
-    r.wire.set_speeds(READ_NS, WRITE_NS);
+    r.bus_speeds(READ_NS, WRITE_NS);
     let chips = r.chips;
     let ok = (0..2u8).filter(|n| chips & 1 << n != 0).all(|n| (0..8).all(|_| r.chip(n).read(0) == ID));
     if !ok {
-        r.wire.set_speeds(HALF_US * 1000, HALF_US * 1000);
+        r.bus_speeds(HALF_US * 1000, HALF_US * 1000);
     }
 }
 
@@ -856,9 +886,6 @@ impl Radio {
     /// machine): Battery Save's next phase change, and (awake) the next tick, which it also returns.
     #[inline(never)]
     fn tick_at(&self, started: u64, ticked: u64) -> (u64, Option<u64>) {
-        // HF mode's tick never steps Battery Save, so its deadline isn't waited on there (decision 163: a deadline
-        // the tick doesn't move goes past and the wait fires every 1 ms, starving the UI and the link).
-        let mut at = self.save.deadline().filter(|_| self.hf.is_none()).unwrap_or(u64::MAX); // satellite mode steps it (busy)
         // Broadcast FM's report (fm_poll) runs on the tick, also while Battery Save has the BK4829s asleep (BCR-19).
         // SCAN-21: a fast scan step's end ticks on time too (on the 10 ms tick alone a step waited for the next), but
         // only a due time still ahead of the last tick's start, and never within MIN_GAP_MS of its end
@@ -868,10 +895,9 @@ impl Radio {
             crate::tasks::dsp::TICK_PERIOD_MS.store(period as u32, core::sync::atomic::Ordering::Relaxed); // APRS-56.4
             ferrite_core::scan::tick_wake(started, ticked, period, self.scan_due(now_ms()))
         });
-        if let Some(t) = tick_at {
-            at = at.min(t);
-        }
-        (at, tick_at)
+        // A deadline the last tick reached and left where it was (HF mode, keyed, the counter, the strip held on a
+        // call) isn't waited on (`rxsleep::wake`, decision 163: it fired every 1 ms).
+        (ferrite_core::rxsleep::wake(started, self.save.deadline(), tick_at), tick_at)
     }
 
     /// When the main loop wakes (after the lease check): `at`, or sooner for the lease's end, the dial's next step
@@ -930,6 +956,178 @@ impl Radio {
     }
 }
 
+/// SAFE-8.3: the task's state made where it lives, field by field (`init_fields!`), in a frame of its own: built by
+/// value it was put together in 3 KB of stack at the Radio task's level.
+#[inline(never)]
+fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static mut Radio {
+    use ferrite_core::init_fields;
+    // SAFETY: `slot` is valid, aligned and ours alone; `init_fields!` writes every field.
+    unsafe {
+        init_fields!(slot.as_mut_ptr(), Radio {
+            si: Si4732::new(SiBus(bus), SI4732_ADDR),
+            bk: shadow::ChipBus::both(ThreeWire::new(Out(BK_SCK), Io(BK_SDA), BusyDelay)),
+            chips: 0,
+            live: LiveAll::default(),
+            save: RxSleep::new(DEFAULT_SAVE, now_ms()),
+            temp: (None, None),
+            lease: ferrite_core::lease::Lease::new(),
+            bat_at: None,
+            sqcal: ferrite_core::sqcal::SqCal::DEFAULT,
+            sq_regs: [None; 2],
+            rx_set: [None; 2],
+            light: [None; 2],
+            receiving: 0,
+            rx_kept: 0,
+            bcast_both: false,
+            soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
+            aprs_sq: [ferrite_core::aprssq::AprsSq::NEW; 2],
+            aprs_open_sent: false,
+            deferred: 0,
+            ssb_at: None,
+            swap: 0,
+            sq_key: [None; 2],
+            sq_at: [0; 2],
+            chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
+            #[cfg(feature = "bench")]
+            sq_tuned: [(0, false); 2],
+            #[cfg(feature = "bench")]
+            sq_bit_shut: [None; 2],
+            tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
+            open_fast: [None; 2],
+            data_rx: [None; 2],
+            path: Path::new(),
+            muted: false,
+            si_used: false,
+            si_heard: false,
+            bturn: watch::BcastTurn::new(),
+            bcast_slot: None,
+            fm: None,
+            si_opts: SiOpts::default(),
+            slots: [SlotRx::DEFAULT; SLOTS],
+            active: 0,
+            watch_set: 0,
+            watcher: Watch::new(),
+            hop: Hop::new(),
+            scans: [Scan::new(); SLOTS],
+            ranges: [scan::band_range(DEFAULT); SLOTS],
+            preset_arm: 0,
+            preset_slot: u8::MAX,
+            preset_n: 0,
+            preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
+            chans: scan::ChanScans::new(),
+            scan_own: scan::ScanOwn::new(),
+            tuned: [None; 2],
+            maybe_awake: 0,
+            settle: Settle::DEFAULT,
+            #[cfg(feature = "bench")]
+            turns: ferrite_core::watch::TurnClock::new(),
+            woke: [None; 2],
+            ldo_kept: 0,
+            keep: 0,
+            aprs_slots: 0,
+            floor: [-125; 2],
+            monitor: 0,
+            carrier: 0,
+            user_mute: 0,
+            user_off: 0,
+            hints: [Hint::new(); SLOTS],
+            scan_tx: false,
+            tone_level: 1,
+            #[cfg(feature = "tx")]
+            tx_af_off: 0,
+            rx_af_off: 0,
+            beep_gain: tonegen::beep_gain(3), // Mid
+            beep_level: 7,
+            permit: [(0, 0); ferrite_core::permit::SLOTS],
+            permit_vol: 0,
+            hf: None,
+            hf_resume: false,
+            sat: None,
+            acars: None,
+            seek: None,
+            counter: None,
+            tsearch: None,
+            scope: None,
+            sweep_hold: SweepHold::new(),
+            scope_cfg: (60, 100, false),
+            same_on: false,
+            dtmf_on: false,
+            decoders_at: None,
+            dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
+            cw_on: false,
+            cw_sent: ferrite_core::msg::CW_NONE,
+            cw_last: 0,
+            cw: [ferrite_core::cwrx::Track::NEW; SLOTS],
+            same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
+            pager: pager::PagerState::new(),
+            own: Owners::new(),
+            #[cfg(feature = "bench")]
+            rxaf: None,
+            #[cfg(feature = "bench")]
+            rxif: None,
+            #[cfg(feature = "bench")]
+            holds: [(0, 0); ferrite_core::msg::HOLDS],
+            #[cfg(feature = "bench-extra")]
+            fsk: None,
+            #[cfg(feature = "tx")]
+            tx => |q: *mut Tx| init_fields!(q, Tx {
+                seq: TxSeq::new(),
+                cal: None,
+                gauge: Gauge::default(),
+                tone: [0; 4],
+                power: [0; 4],
+                plan: None,
+                data: None,
+                ptt: ferrite_radio::ptt::PttGuard::default(),
+                pa: 0,
+                fault: false,
+                reg3b: [0; 2],
+                adc: false,
+                end: [0; 4],
+                end_heard: tonegen::EndHeard::new(),
+                permit_cut: false,
+                tail: [false; 4],
+                slot: 0,
+                phase: 0,
+                cw: 0,
+                cw_call: [0; 10],
+                cw_len: 0,
+                sidetone: true,
+                dtmf: (100, 30),
+                digits: [0; 16],
+                dialled: false,
+                dial: None,
+                chip: None,
+                vox: (0, 20),
+                vox_det: ferrite_core::vox::Vox::new(),
+                vox_at: 0,
+                vox_screen: false,
+                region: None,
+                mic: 5,
+                spk_mic: ferrite_core::vox::SPK_DEFAULT,
+                pre_raised: None,
+                meter_gain: (0x3F, ferrite_core::vox::PRE_STOCK),
+                timeout_s: 120,
+                narrow: false,
+                #[cfg(feature = "bench")]
+                test: None,
+                test_regs: None,
+                #[cfg(feature = "bench")]
+                test_extra: None,
+                #[cfg(feature = "bench")]
+                test_playing: false,
+                #[cfg(feature = "bench")]
+                bk: None,
+                #[cfg(feature = "bench")]
+                suite: None,
+            }),
+            #[cfg(feature = "tx")]
+            xb: None,
+        });
+        slot.assume_init_mut()
+    }
+}
+
 #[embassy_executor::task]
 pub async fn task() {
     for p in AMP_EN {
@@ -937,174 +1135,15 @@ pub async fn task() {
     }
     let bus = I2c { scl: SI_SCL, sda: SI_SDA, half_us: 5 }; // about 50 kHz
     bus.init();
-    let mut r = Radio {
-        si: Si4732::new(SiBus(bus), SI4732_ADDR),
-        wire: ThreeWire::new(Out(BK_SCK), Io(BK_SDA), BusyDelay),
-        cs: [Out(BK_CS[0]), Out(BK_CS[1])],
-        shadow: Default::default(),
-        chips: 0,
-        live: LiveAll::default(),
-        save: RxSleep::new(DEFAULT_SAVE, now_ms()),
-        temp: (None, None),
-        lease: ferrite_core::lease::Lease::new(),
-        bat_at: None,
-        sqcal: ferrite_core::sqcal::SqCal::DEFAULT,
-        sq_regs: [None; 2],
-        rx_set: [None; 2],
-        light: [None; 2],
-        receiving: 0,
-        rx_kept: 0,
-        bcast_both: false,
-        soft_sq: [ferrite_core::softsq::SoftSq::DEFAULT; 2],
-        aprs_sq: [ferrite_core::aprssq::AprsSq::NEW; 2],
-        aprs_open_sent: false,
-        deferred: 0,
-        ssb_at: None,
-        swap: 0,
-        sq_key: [None; 2],
-        sq_at: [0; 2],
-        chip_sq: [ferrite_core::softsq::ChipSq::DEFAULT; 2],
-        #[cfg(feature = "bench")]
-        sq_tuned: [(0, false); 2],
-        #[cfg(feature = "bench")]
-        sq_bit_shut: [None; 2],
-        tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
-        open_fast: [None; 2],
-        data_rx: [None; 2],
-        path: Path::new(),
-        muted: false,
-        si_used: false,
-        si_heard: false,
-        bturn: watch::BcastTurn::new(),
-        bcast_slot: None,
-        fm: None,
-        si_opts: SiOpts::default(),
-        slots: [SlotRx::DEFAULT; SLOTS],
-        active: 0,
-        watch_set: 0,
-        watcher: Watch::new(),
-        hop: Hop::new(),
-        scans: [Scan::new(); SLOTS],
-        ranges: [scan::band_range(DEFAULT); SLOTS],
-        preset_arm: 0,
-        preset_slot: u8::MAX,
-        preset_n: 0,
-        preset_skips: [0; ferrite_core::msg::RANGE_SKIPS],
-        chans: scan::ChanScans::new(),
-        scan_own: scan::ScanOwn::new(),
-        tuned: [None; 2],
-        maybe_awake: 0,
-        settle: Settle::DEFAULT,
-        #[cfg(feature = "bench")]
-        turns: ferrite_core::watch::TurnClock::new(),
-        woke: [None; 2],
-        ldo_kept: 0,
-        keep: 0,
-        aprs_slots: 0,
-        floor: [-125; 2],
-        monitor: 0,
-        carrier: 0,
-        user_mute: 0,
-        user_off: 0,
-        hints: [Hint::new(); SLOTS],
-        scan_tx: false,
-        tone_level: 1,
-        #[cfg(feature = "tx")]
-        tx_af_off: 0,
-        rx_af_off: 0,
-        beep_gain: tonegen::beep_gain(3), // Mid
-        beep_level: 7,
-        permit: [(0, 0); ferrite_core::permit::SLOTS],
-        permit_vol: 0,
-        hf: None,
-        hf_resume: false,
-        sat: None,
-        acars: None,
-        seek: None,
-        counter: None,
-        tsearch: None,
-        scope: None,
-        sweep_hold: SweepHold::new(),
-        scope_cfg: (60, 100, false),
-        same_on: false,
-        dtmf_on: false,
-        decoders_at: None,
-        dtmf: [ferrite_core::dtmfrx::Track::NEW; SLOTS],
-        cw_on: false,
-        cw_sent: ferrite_core::msg::CW_NONE,
-        cw_last: 0,
-        cw: [ferrite_core::cwrx::Track::NEW; SLOTS],
-        same: SameRx { chip: None, at: None, asm: Assembler::new(), repeats: Repeats::new() },
-        pager: pager::PagerState::new(),
-        own: Owners::new(),
-        #[cfg(feature = "bench")]
-        rxaf: None,
-        #[cfg(feature = "bench")]
-        rxif: None,
-        #[cfg(feature = "bench")]
-        holds: [(0, 0); ferrite_core::msg::HOLDS],
-        #[cfg(feature = "bench-extra")]
-        fsk: None,
-        #[cfg(feature = "tx")]
-        tx: Tx {
-            seq: TxSeq::new(),
-            cal: None,
-            gauge: Gauge::default(),
-            tone: [0; 4],
-            power: [0; 4],
-            plan: None,
-            data: None,
-            ptt: ferrite_radio::ptt::PttGuard::default(),
-            pa: 0,
-            fault: false,
-            reg3b: [0; 2],
-            adc: false,
-            end: [0; 4],
-            end_heard: tonegen::EndHeard::new(),
-            permit_cut: false,
-            tail: [false; 4],
-            slot: 0,
-            phase: 0,
-            cw: 0,
-            cw_call: [0; 10],
-            cw_len: 0,
-            sidetone: true,
-            dtmf: (100, 30),
-            digits: [0; 16],
-            dialled: false,
-            dial: None,
-            chip: None,
-            vox: (0, 20),
-            vox_det: ferrite_core::vox::Vox::new(),
-            vox_at: 0,
-            vox_screen: false,
-            region: None,
-            mic: 5,
-            spk_mic: ferrite_core::vox::SPK_DEFAULT,
-            pre_raised: None,
-            meter_gain: (0x3F, ferrite_core::vox::PRE_STOCK),
-            timeout_s: 120,
-            narrow: false,
-            #[cfg(feature = "bench")]
-            test: None,
-            test_regs: None,
-            #[cfg(feature = "bench")]
-            test_extra: None,
-            #[cfg(feature = "bench")]
-            test_playing: false,
-            #[cfg(feature = "bench")]
-            bk: None,
-            #[cfg(feature = "bench")]
-            suite: None,
-        },
-        #[cfg(feature = "tx")]
-        xb: None,
-    };
+    // SAFE-8.3: made in a frame of its own and kept in a static, not built in this task's frame and moved into the
+    // task (as the UI task's App; Hiram's finding, Dec 2026).
+    let slot = cortex_m::singleton!(: core::mem::MaybeUninit<Radio> = core::mem::MaybeUninit::uninit()).unwrap();
+    let r = make(slot, bus);
     // Start from the safe state: every path low, the relay released (board start-up set them low already).
     let mut s = Steps::default();
     r.path.safe(now_ms() as u32, &mut s);
     r.run(&s).await;
-    start_chips(&mut r);
+    start_chips(r);
     r.live.chips = r.chips;
     for (i, sl) in r.live.slots.iter_mut().enumerate() {
         (sl.freq, sl.rssi) = (r.slots[i].freq, -121);

@@ -32,6 +32,9 @@ use ferrite_ui::text::Buf;
 pub const RECORD_MAX: usize = 512;
 /// A port stays in link mode this long after its last frame (TERM-2), then the first bytes decide again.
 pub const ACTIVE_MS: u32 = 10_000;
+/// LINK-38.1: a request the store has kept waiting this long is answered `busy`: Console listens for 2 s on the cable,
+/// and asks a `busy` one again for 3 s.
+pub const WAIT_MS: u32 = 1_400;
 /// A write session with no frame for this long ends by itself (its progress screen closes).
 pub const SESSION_MS: u32 = 5_000;
 
@@ -148,6 +151,8 @@ pub struct Session {
     pub lz: bool,
     /// Events pushed to this session (LINK-46).
     sub: sub::Sub,
+    /// LINK-84: what it was told of the band scope it runs.
+    scope: scope::Told,
     /// LINK-13.4: the receive audio this session asked for (the cable only; never on by itself, LINK-13.5): 0 none,
     /// 1 the µ-law stream (decision 330), 2 or 3 the bench's raw stream (LINK-13.9); and the blocks' counter.
     audio: u8,
@@ -222,6 +227,7 @@ impl Session {
             lz_free: false,
             lz: false,
             sub: sub::Sub::new(),
+            scope: scope::Told { on: false, seen: 0, at: 0, sig: 0 },
             audio: 0,
             audio_seq: 0,
             ssb: None,
@@ -400,7 +406,11 @@ impl Session {
         // to be idle, so what it reads includes every write before it.
         let many = self.many.is_some() || self.rn >= 2 && self.rx[0] >= 2 && self.rx[1] == msg::WRITE_MANY;
         let waits = if many { !write_room(app, store, self.many.map_or(what::CHANNEL, |m| m.what)) } else { app.write_pending() || store.data().busy() };
-        if !self.have || !key && (out.room() < MAX_WIRE || waits) {
+        // LINK-38.1: a request the store keeps waiting is told so while its client still listens; it asks again. Not a
+        // `HELLO`, whose answer starts the session over, a `STREAM`, which Console asks again when nothing comes and
+        // takes `busy` for a refusal, nor a `WRITE_MANY` begun.
+        let late = waits && !key && self.many.is_none() && self.rn >= 2 && !matches!(self.rx[1], msg::HELLO | msg::STREAM) && now.wrapping_sub(self.last) >= WAIT_MS;
+        if !self.have || !key && (out.room() < MAX_WIRE || waits && !late) {
             return;
         }
         if self.many.is_some() {
@@ -420,6 +430,11 @@ impl Session {
                 let pl = f.payload.len();
                 p[..pl].copy_from_slice(f.payload);
                 (self.last, self.seen) = (now, true);
+                if late {
+                    let none = [Status::Busy as u8, 0]; // a `WRITE_MANY`'s with how many records it wrote
+                    self.send(ty, seq, &none[..1 + (ty == msg::WRITE_MANY) as usize], out);
+                    return;
+                }
                 if transfer(ty, &p[..pl]) && self.authorised(app) {
                     app.link_transfer(now); // DISP-30
                 }
@@ -599,7 +614,7 @@ impl Session {
                 Some(b) => {
                     let r = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                     // LINK-15.1: on Bluetooth, the module's two rates (the host unlocks the module after this answer)
-                    let ok = if self.trusted { wire::RATES.contains(&r) && r <= self.max_baud } else { wire::BT_RATES.contains(&r) };
+                    let ok = if self.trusted { wire::RATES.contains(&r) && r <= self.max_baud } else { !ferrite_core::model::BT_ONE_RATE && wire::BT_RATES.contains(&r) };
                     if ok {
                         self.baud = Some(r);
                         Status::Ok
@@ -676,6 +691,7 @@ impl Session {
             },
             msg::FIXED_POS => fixed_pos(app, p, &mut o), // LINK-76
             msg::ACARS => acars(app, st, live, p, &mut o), // LINK-77
+            msg::SCOPE => self.scope(app, live, now, p, &mut o), // LINK-84
             msg::BEACON if !p.is_empty() => Status::BadArg,
             msg::BEACON => match crate::screens::opts::send_beacon(app, st) {
                 Ok(()) => Status::Ok,
@@ -692,7 +708,7 @@ impl Session {
             // what=2: the compact one-line status (`ui status`), for a slow link; 4 the radio itself (LINK-19.6).
             msg::UI => match p.first().copied().unwrap_or(0) {
                 // LINK-80: the RM-08 mirrors its screen as pixels over USB; the screen's description isn't built
-                #[cfg(feature = "pixel-mirror")]
+                #[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
                 0 | 3 => Status::Refused,
                 w @ (0..=4) => {
                     self.run = Run::List(UI_LISTS[w as usize], 0);
@@ -706,7 +722,7 @@ impl Session {
             msg::MSGS => sub::msgs(st, p, &mut o),
             msg::MSG_SEND => sub::msg_send(app, st, dev, p, &mut o),
             msg::MSG_STOP => sub::msg_stop(st, p, &mut o),
-            msg::MSG_DELETE => sub::msg_delete(st, p, &mut o),
+            msg::MSG_DELETE => sub::msg_delete(app, st, p, &mut o),
             msg::FRAME => frame(app, self, dev, p, &mut o),
             msg::MSG_READ => sub::msg_read(app, st, p, &mut o), // LINK-52.1
             // LINK-13.4: receive audio, the cable only (Bluetooth can't carry 4-12 KB/s, research/ble-speed.md)
@@ -1033,10 +1049,25 @@ impl Session {
     fn many_step<S: ChannelStore>(&mut self, app: &mut App, st: &S, a: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
         let mut m = self.many?;
         let mut o = Out { a, n: 2 };
+        let at = m.at as usize;
+        let run = if self.cancelled || !matches!(m.what, what::CONTACT | what::WAYPOINT) {
+            Ok(None)
+        } else if st.data().busy() {
+            return None; // a frame's first record (channel writes before it): an index means the list with them done
+        } else {
+            lists::deletes(st, m.what, &self.asm[at..m.len as usize])
+        };
         let s = if self.cancelled {
             Status::Cancelled
+        } else if let Err(s) = run {
+            s
+        } else if let Ok(Some((n, used))) = run {
+            (m.done, m.at) = (m.done + n, m.at + used as u8);
+            if self.session {
+                self.done = self.done.saturating_add(n as u16);
+            }
+            Status::Ok
         } else {
-            let at = m.at as usize;
             let (idx, l) = (le16(&self.asm[at..]), self.asm[at + 2] as usize);
             let s = apply(app, st, m.what, idx, &self.asm[at + 3..at + 3 + l], &mut o);
             if s == Status::Ok {
@@ -1192,10 +1223,10 @@ fn key<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8], o: &m
     let res = match (p.first().copied(), p.get(1).copied(), p.len()) {
         // the keypad's codes, and the RM-08's own past the PTTs' (never 22-26: remote PTT is LINK-20's)
         (Some(c), Some(a), 2) if c <= k::LAST_CODE || OWN_KEYS && c > ferrite_core::keys::CODE_PTT_VFO && c <= k::LAST_REMOTE => match Press::of(a) {
-            Some(how) => keypad(app, st, |app| app.remote_press(c, how, by, now, st)),
+            Some(how) => keypad(app, st, &mut |app| app.remote_press(c, how, by, now, st)),
             None => Err(KeyRefusal::Invalid("")),
         },
-        (Some(k::KNOB), Some(n), 2) => keypad(app, st, |app| app.remote_knob(n as i8, now, st)),
+        (Some(k::KNOB), Some(n), 2) => keypad(app, st, &mut |app| app.remote_knob(n as i8, now, st)),
         (Some(k::PTT), ..) => return remote_ptt(app, st, by, now, p, o),
         _ => return Status::BadArg,
     };
@@ -1211,7 +1242,8 @@ fn key<S: ChannelStore>(app: &mut App, st: &S, by: u8, now: u32, p: &[u8], o: &m
 
 /// A remote key waits for the store as every other request does (a key may write a channel); `KEY` alone is
 /// handled without waiting for it (LINK-20's keepalives), so the wait is a `busy` here.
-fn keypad<S: ChannelStore>(app: &mut App, st: &S, f: impl FnOnce(&mut App) -> Result<(), crate::remote::KeyRefusal>) -> Result<(), crate::remote::KeyRefusal> {
+#[inline(never)]
+fn keypad<S: ChannelStore>(app: &mut App, st: &S, f: &mut dyn FnMut(&mut App) -> Result<(), crate::remote::KeyRefusal>) -> Result<(), crate::remote::KeyRefusal> {
     if app.write_pending() || st.data().busy() {
         return Err(crate::remote::KeyRefusal::Busy);
     }
@@ -1836,7 +1868,7 @@ fn held<S: ChannelStore>(st: &S, w: u8, i: u16) -> bool {
     match w {
         // LINK-53: a stored channel; whether it has a position is its record's (read by `READ_MANY` only)
         what::CHANNEL | what::POSITION => st.zone_of(i).is_some(),
-        what::ZONE => st.zone_name(i).is_some(),
+        what::ZONE => st.has_zone(i),
         what::CONTACT => i < st.data().contacts(),
         what::LIST_HASH => true,
         what::QUICK | what::WAYPOINT | what::DTMF | what::PAGER_NAME | what::PRESET_SKIPS | what::SAT | what::SAT_INFO => lists::held(st, w, i),
@@ -2046,6 +2078,17 @@ fn acars_own_apply(app: &mut App, req: &dyn Fn(Op) -> bool, cur: &dyn Fn() -> [u
     Status::Ok
 }
 
+/// APRS-42: contact record `rec`'s callsign, if it can be one.
+fn contact_call(rec: &[u8]) -> Option<&[u8]> {
+    let call = &rec[..rec[..10].iter().position(|&c| c == 0).unwrap_or(10)];
+    ((3..=9).contains(&call.len()) && call.iter().all(|&c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'-')).then_some(call)
+}
+
+/// APRS-42: the callsign contact record `rec` deletes, if it is a delete.
+fn contact_gone(rec: &[u8]) -> Option<&[u8]> {
+    (rec.len() == 23 && rec[22] & 1 != 0).then(|| contact_call(rec))?
+}
+
 /// A channel, zone or preset written (`WRITE_MANY`): checked like the radio's own editors (LINK-5), then saved the
 /// same way.
 #[inline(never)] // one copy, not one in `many_step` (flash)
@@ -2188,10 +2231,7 @@ fn apply<S: ChannelStore>(app: &mut App, st: &S, w: u8, idx: u16, rec: &[u8], o:
             if rec.len() != 23 {
                 return Status::BadArg;
             }
-            let call = &rec[..rec[..10].iter().position(|&c| c == 0).unwrap_or(10)];
-            if call.len() < 3 || call.len() > 9 || !call.iter().all(|&c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'-') {
-                return o.invalid(txt!("callsign: capitals, digits and -, 3 to 9"));
-            }
+            let Some(call) = contact_call(rec) else { return o.invalid(txt!("callsign: capitals, digits and -, 3 to 9")) };
             let call = Buf::<10>::from(call);
             if rec[22] & 1 != 0 {
                 return if st.data().contact_of(call.as_bytes()).is_some() { request(st, Op::DeleteContact(call)) } else { Status::NotFound };
@@ -2215,6 +2255,7 @@ fn apply<S: ChannelStore>(app: &mut App, st: &S, w: u8, idx: u16, rec: &[u8], o:
 }
 
 pub mod lists;
+mod scope;
 pub mod state;
 mod sub;
 pub mod z;

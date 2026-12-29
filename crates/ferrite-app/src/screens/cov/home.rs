@@ -112,7 +112,7 @@ fn scanning_small_card() {
     assert!(!card(&t).contains("lasthit="), "{}", card(&t));
 }
 
-/// HOME-4: a split's TX frequency takes the band's place in the active card's header.
+/// HOME-4: a split's TX frequency takes the band's place in the header of an active card whose frequency is large (a VFO).
 #[test]
 fn split_header() {
     let mut t = T::ready();
@@ -121,6 +121,24 @@ fn split_header() {
     t.app.slots[a].cfg.offset = (mhz(147) + 30_000) as i32;
     t.wait(100);
     t.shows(if LAND { "TX 147.300" } else { "\u{b7} TX 147.300" }); // (the RM-08: the TX frequency in the shift's place)
+}
+
+/// HOME-4 (ferrite#682, decision 596): on a channel with a name the header keeps the zone, as the watched cards'
+/// do, and the split's TX frequency goes beside the small frequency under the name.
+#[test]
+fn split_channel_keeps_its_zone() {
+    if LAND {
+        return; // the RM-08's cards: the TX frequency in the shift's place, no header band (split_header)
+    }
+    let mut t = T::ready();
+    let a = t.app.active;
+    t.app.set_channel(a, 0, 0, &t.s); // "Calling 2 m" in Simplex
+    let c = &mut t.app.slots[a as usize].ch.as_mut().unwrap().cfg;
+    (c.split, c.offset) = (true, (mhz(147) + 30_000) as i32);
+    t.wait(100);
+    t.shows("\u{b7} Simplex");
+    t.shows("TX 147.300");
+    t.hides("\u{b7} TX");
 }
 
 /// VFO-22: SIDE1 + \u{25c0}\u{25b6} move the clarifier; the active card shows it, in amber, beside the state.
@@ -178,6 +196,28 @@ fn aprs_card_large_rows() {
     t.s.aprs_tick(10, true, true);
     t.wait(100);
     t.shows("Beacon in");
+}
+
+/// APRS-17.2.2: the large card's station row draws a nine-character call whole ("VE3OTW-10", never "VE3OTW-1":
+/// that is another station's call).
+#[test]
+fn aprs_card_large_call_whole() {
+    if LAND {
+        return; // the RM-08: C is never a row
+    }
+    let mut t = T::ready();
+    t.app.set_aprs_mode(true);
+    t.wait(100);
+    while t.app.active() != APRS_SLOT {
+        t.tap(Key::Slot);
+    }
+    // a minute of the simulated APRS task: VE3OTW-10 the newest station
+    for s in 1..=70 {
+        t.s.aprs_tick(s, true, true);
+        t.wait(1000);
+    }
+    assert_eq!(t.app.aprs_card(&t.s).unwrap().rows[0].call.as_bytes(), b"VE3OTW-10");
+    t.shows("VE3OTW-10");
 }
 
 /// NAV-1: \u{25b2}\u{25bc} on a channel slot step the zone's channels; a zone with none does nothing.

@@ -15,7 +15,7 @@ import time
 from . import jobs
 from .core import test
 
-QUIET_VHF, QUIET_UHF = "146.55", "446.10"
+QUIET_VHF, QUIET_UHF = "147.35", "446.10"  # the bench has a carrier on 145.95 and 146.55 (Dec 23, 2026)
 AWAKE = 0xBFF1
 
 
@@ -328,7 +328,7 @@ def si_input_pins_by_mode(t):
 SI_DOWN = "refused: the SI4732 is powered down: FM broadcast or HF mode powers it up"  # TERM-24, decision 162
 
 
-@test("HF-3", "HF-4", "TERM-24", "HF-11", "SAFE-23", needs=("bench",), where="radio", pages=("Hf", "Home"))
+@test("HF-3", "HF-4", "TERM-24", "HF-11", "SAFE-23", "BCR-6.1", needs=("bench",), where="radio", pages=("Hf", "Home"))
 def hf_mode_relay_and_si(t):
     """Entering HF mode the SI4732 powers up (`si 10 00` answers) and the relay follows the receiver (released for
     the SI4732, energised on chip 1, HF-11); leaving, the SI4732 is off (its answer says so) and PC4 follows the
@@ -352,6 +352,19 @@ def hf_mode_relay_and_si(t):
             t.check(ok and "->" in out, "HF mode: the SI4732 answers", out)
             ok, out = t.cmd_err("si prop 4000")
             t.check(ok, "si prop reads one", out)
+            # HF-19, BCR-6.1: HF mode's AM unmuted (RX_HARD_MUTE 0); 0.9.17 left the broadcast's hard mute on: silent
+            ok, out = t.cmd_err("si prop 4001")
+            t.check(ok and out.split()[-2:] == ["00", "00"], "HF mode's AM: the SI4732 not hard-muted", out)
+            if t.build in ("tx-dry", "tx+dry"):
+                # a refused transmit beeps (AM can't key), muting the SI4732 under the tone and back after: still heard
+                import ferrite_link as fl
+                t.r.link.ask(fl.KEY, bytes([fl.PTT, fl.PTT_ON, fl.ACTIVE]), timeout=1.0)
+                t.r.link.ask(fl.KEY, bytes([fl.PTT, fl.PTT_OFF]))
+                time.sleep(1.0)
+                ok, out = t.cmd_err("si prop 4001")
+                t.check(ok and out.split()[-2:] == ["00", "00"], "HF AM after a refused key-up's beep: not hard-muted", out)
+                if t.ui(0).id == "TxRefused":
+                    t.press("BACK")  # the refusal's screen (TX-3) closed, back to HF mode for the rest
             t.eq(t.pin("PC4"), 0, "the SI4732 in use: the relay released")
             hf_type(t, 28.4)
             if hf_mode(t, "FM") is not None:

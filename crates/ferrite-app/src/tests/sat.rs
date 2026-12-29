@@ -188,6 +188,7 @@ fn list_key_to_screen_model() {
         }
     }
     let mut t = T::new();
+    t.audit.off(); // it counts the records each redraw reads: the audit's extra draws would read more
     t.app.set.backlight = 0;
     t.app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(Live::new(Ref(src)))));
     t.app.sat_clock(Some(crate::sat::SIM_T0), true, Some(HERE));
@@ -868,7 +869,8 @@ struct Pics {
 
 impl crate::data::Data for Pics {
     fn data_read(&self, _addr: u32, buf: &mut [u8]) -> bool {
-        buf.fill(0xFF);
+        // a picture's row in one colour, anything else (a header) blank
+        buf.fill(if buf.len() == ferrite_core::sstv::ROW_LEN { 0x5A } else { 0xFF });
         true
     }
     fn picture_write(&self, w: crate::data::DataWrite) -> bool {
@@ -877,7 +879,8 @@ impl crate::data::Data for Pics {
         }
         true
     }
-    fn picture_row(&self, _addr: u32, _row: &[u8]) -> bool {
+    fn picture_row(&self, _addr: u32, i: u8) -> bool {
+        ferrite_core::sstv::ROW_RING.free(i);
         self.rows.set(self.rows.get() + 1);
         true
     }
@@ -960,7 +963,7 @@ fn sat_sstv_picture_lands_in_the_store() {
     let ev = robot36();
     let px = [0u16; sstv::WIDTH];
     for e in &ev {
-        t.app.sstv_event(*e, &px, &st);
+        t.app.sstv_event(if let Event::Line(y, _) = *e { Event::Line(y, sstv::ROW_RING.put(&px).unwrap()) } else { *e }, &st);
     }
     let w = st.0.writes.borrow().clone();
     let slot = sstv::FIRST_RX;
@@ -976,7 +979,7 @@ fn sat_sstv_picture_lands_in_the_store() {
     st.0.writes.borrow_mut().clear();
     let n = ev.iter().position(|e| matches!(e, Event::Line(20, _))).unwrap();
     for e in &ev[..n] {
-        t.app.sstv_event(*e, &px, &st);
+        t.app.sstv_event(if let Event::Line(y, _) = *e { Event::Line(y, sstv::ROW_RING.put(&px).unwrap()) } else { *e }, &st);
     }
     assert!(t.app.sstv.rx.is_some());
     t.tap(Key::Exit);
@@ -986,6 +989,78 @@ fn sat_sstv_picture_lands_in_the_store() {
     let w = st.0.writes.borrow();
     let head = w.first().expect("its header").0; // (this store reads blank: the same slot again)
     assert!(w.iter().any(|(a, b)| *a == head + 7 && b[0] == 0xFF && b[3] == 20), "saved incomplete, 20 lines: {w:?}");
+}
+
+/// SAT-14.5 (ferrite#866): a picture coming in from a satellite shows: a toast as it starts, the pass page's line
+/// with its mode and lines, and # opens it as it arrives, with where the satellite is under it; the decoder and the
+/// Doppler go on there, and # or BACK goes back to the pass. With none coming in # is the alarm picker as before.
+#[test]
+fn sat_sstv_picture_shows_as_it_comes_in() {
+    use crate::screens::sat::{page_id, receiving};
+    use ferrite_core::sat::Decoder;
+    use ferrite_core::sstv::{self, Event};
+    let id = |t: &T| if let Screen::Sat(s) = t.app.screen() { page_id(&s) } else { "gone" };
+    let mut t = iss_pass();
+    let mut fb = FrameBuffer::new();
+    t.tap(Key::Digit(5));
+    t.wait(200);
+    let st = PicStore(Pics { writes: core::cell::RefCell::new(Vec::new()), rows: core::cell::Cell::new(0) });
+    t.app.sstv_sat_tick(&st);
+    t.tap(Key::Hash);
+    assert_eq!(id(&t), "SatAlarm", "none coming in: the alarm picker");
+    t.tap(Key::Exit);
+    t.app.toast = None;
+    t.render(&mut fb);
+    let px = [0u16; sstv::WIDTH];
+    // the longest mode name, on each page that can be open
+    t.app.sstv_event(Event::Start(60), &st);
+    assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"SSTV picture" && x.body.as_bytes() == b"Scottie S1"), "the toast as it starts");
+    for y in 0..120 {
+        t.app.sstv_event(Event::Line(y, sstv::ROW_RING.put(&px).unwrap()), &st);
+    }
+    assert_eq!(receiving(&t.app), Some(("Scottie S1", 120, 256)));
+    let mut b = ferrite_ui::text::Buf::<24>::new();
+    assert!(crate::screens::sat::rx_text(&t.app, &mut b) && b.as_bytes() == b"Scottie S1, 46%", "{:?}", std::string::String::from_utf8_lossy(b.as_bytes()));
+    if ferrite_ui::fonts::LARGE {
+        // the RM-08's column, 170 px (its text is fitted, so a cut wouldn't show in the drawing's own checks)
+        assert!(ferrite_ui::gfx::text4_width(b"Scottie S1, 100%", &ferrite_ui::fonts::BODY) <= 170);
+    }
+    t.app.toast = None;
+    t.render(&mut fb);
+    let mut l = crate::term::cmd::Line::new();
+    let (dev, live) = (ferrite_core::msg::Device::default(), LiveAll::default());
+    let pass = (0..).map_while(|i| crate::uistate::line(&t.app, &st, &dev, &live, i, &mut l).then(|| std::string::String::from_utf8_lossy(l.as_bytes()).into_owned())).find(|x| x.starts_with("pass ")).expect("the pass line");
+    assert!(pass.ends_with(" rx=\"Scottie S1\" rx_lines=120"), "the readback says so: {pass}");
+    t.tap(Key::Hash);
+    assert_eq!(id(&t), "SatPicture");
+    t.wait(1100);
+    t.app.render(&mut fb, &t.live, &dev, &st);
+    let (x, y) = (ferrite_ui::panel::W / 3, |line: i32| 26 + line / 2);
+    assert!(fb.at(x, y(40)) == 0x5A5A && fb.at(x, y(300)) != 0x5A5A, "the lines so far, and no more");
+    assert_eq!(t.app.sat_decoder(), Some(Decoder::Sstv), "the decoder goes on");
+    assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::SatRx(_))), "and the Doppler");
+    let mut note = ferrite_ui::text::Buf::<40>::new();
+    crate::screens::sat::track(&t.app, &mut note);
+    assert!(note.as_bytes().starts_with(b"Az "), "where to point: {:?}", std::string::String::from_utf8_lossy(note.as_bytes()));
+    let tp = t.app.sat_cur().unwrap().3;
+    t.tap(Key::Left);
+    t.tap(Key::Digit(1));
+    assert_eq!((id(&t), t.app.sat_cur().unwrap().3), ("SatPicture", tp), "no trim or transponder changed unseen");
+    t.tap(Key::Exit);
+    assert_eq!(id(&t), "SatPass", "BACK: the pass, not the list");
+    t.tap(Key::Digit(0));
+    t.render(&mut fb);
+    t.tap(Key::Hash);
+    assert_eq!(id(&t), "SatPicture", "from the pointing page too");
+    // its end: the picture stays up; back on the pass, # is the alarm's again
+    t.app.sstv_event(Event::End(true), &st);
+    t.app.toast = None;
+    t.render(&mut fb);
+    assert_eq!(id(&t), "SatPicture");
+    t.tap(Key::Hash);
+    assert_eq!(id(&t), "SatPass");
+    t.tap(Key::Hash);
+    assert_eq!(id(&t), "SatAlarm");
 }
 
 /// SAT-14.3: APRS heard through a satellite is read as with no callsign set (APRS-8): the station is heard, a
@@ -1038,4 +1113,138 @@ fn sat_aprs_frames_never_reach_the_apps() {
     t.tap(Key::Digit(5)); // the SSTV transponder: no APRS through the satellite
     t.wait(200);
     assert!(!t.app.sat_aprs() && t.app.frame_heard(&[0x82; 20]), "off the APRS transponder the app hears again");
+}
+
+/// ferrite#761, DISP-8.1, DISP-9: the list's row of a pass that is up, with the selection on another row, stands out
+/// in every theme (the harness's audit draws it in each). Its fill was a raw dark green that no theme mapped: in
+/// daylight near-black text on dark green, unseen for seven weeks because the screenshots run in dark with the up
+/// row selected.
+#[test]
+fn pass_up_row_unselected_in_every_theme() {
+    let p = a_pass(1);
+    let mut t = sat_app(p.aos + (p.los() - p.aos) / 2);
+    let mut fb = FrameBuffer::new();
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.render(&mut fb);
+    t.tap(Key::Down);
+    t.render(&mut fb);
+    // the rows' left edges: green on a pass that is up, blue on the selected row when it isn't up
+    let edge = |c: u16| (40..ferrite_ui::panel::H).any(|y| fb.at(1, y) == c);
+    assert!(edge(ferrite_ui::gfx::GREEN) && edge(ferrite_ui::gfx::BLUE), "a pass up, the selection on another row");
+}
+
+/// SAT-14.5, UI-1: what the pass page redraws while a picture comes in, and after another screen, is what drawing it
+/// whole gives (the XL's timeline wiped the line over the hints; a reporter's page "breaks" back from the SSTV screen).
+#[test]
+fn pass_page_redraws_as_drawn_whole() {
+    use crate::screens::nav::Dest;
+    use ferrite_core::sstv::{self, Event};
+    let dev = ferrite_core::msg::Device { clock_min: Some(14 * 60 + 32), battery_pct: 80, ..Default::default() };
+    for (tp, via, picture) in [(1, Dest::Sstv, false), (5, Dest::Sstv, false), (5, Dest::Sstv, true), (5, Dest::Advanced, true)] {
+        let st = PicStore(Pics { writes: core::cell::RefCell::new(Vec::new()), rows: core::cell::Cell::new(0) });
+        let (mut t, mut fb) = (iss_pass(), FrameBuffer::new());
+        let go = |t: &mut T, fb: &mut FrameBuffer, tenths: u32| {
+            for _ in 0..tenths {
+                t.wait(100);
+                t.app.sstv_sat_tick(&st);
+                t.app.sstv_prepare(&st);
+                t.app.render(fb, &t.live, &dev, &st);
+            }
+        };
+        t.tap(Key::Digit(tp));
+        go(&mut t, &mut fb, 15);
+        if picture {
+            t.app.sstv_event(Event::Start(8), &st);
+            for y in 0..60 {
+                t.app.sstv_event(Event::Line(y, sstv::ROW_RING.put(&[0; sstv::WIDTH]).unwrap()), &st);
+            }
+        }
+        for there in [false, true] {
+            if there {
+                t.app.open(via);
+                go(&mut t, &mut fb, 5);
+                t.tap(Key::Exit);
+            }
+            go(&mut t, &mut fb, 60); // the toast over, the countdown and the timeline moved on
+            assert!(matches!(t.app.screen(), Screen::Sat(_)));
+            let mut whole = FrameBuffer::new();
+            t.app.redraw_all();
+            t.app.render(&mut whole, &t.live, &dev, &st);
+            let row = (0..ferrite_ui::panel::H).find(|&y| (0..ferrite_ui::panel::W).any(|x| fb.at(x, y) != whole.at(x, y)));
+            assert_eq!(row, None, "transponder {tp}, picture {picture}, back from {via:?} {there}: the first row that differs");
+        }
+    }
+}
+
+/// Satellites whose records can't be read while the flag is up (the radio's flash busy).
+struct Flaky(crate::sat::SimSats, &'static core::sync::atomic::AtomicBool);
+
+impl ferrite_core::sat::SatSource for Flaky {
+    fn count(&self) -> u8 {
+        self.0.count()
+    }
+    fn get(&self, i: u8) -> Option<ferrite_core::sat::Sat> {
+        if self.1.load(core::sync::atomic::Ordering::Relaxed) { None } else { self.0.get(i) }
+    }
+    fn declination(&self) -> Option<i16> {
+        self.0.declination()
+    }
+    fn prefs(&self, i: u8) -> Option<ferrite_core::sat::data::Prefs> {
+        self.0.prefs(i)
+    }
+    fn set_prefs(&self, i: u8, p: ferrite_core::sat::data::Prefs) {
+        self.0.set_prefs(i, p)
+    }
+}
+
+/// The rows where what is on the glass isn't the page drawn whole: the first one, None when it all matches.
+fn first_stale_row(t: &mut T, fb: &mut FrameBuffer) -> Option<i32> {
+    t.render(fb);
+    let mut whole = FrameBuffer::new();
+    t.app.redraw_all();
+    t.render(&mut whole);
+    (0..ferrite_ui::panel::H).find(|&y| (0..ferrite_ui::panel::W).any(|x| fb.at(x, y) != whole.at(x, y)))
+}
+
+/// A satellite's record that can't be read for a moment (Discord, 0.9.18: back from the SSTV screen, "Pass gone /
+/// BACK for the list" stayed under the pass until the mode was changed): the message and the pass page each clear
+/// the other, on the pass page and the pointing page. And a pass that sets while its page is open gives way to the
+/// satellite's next one with nothing left behind.
+#[test]
+fn a_pass_gone_and_back_leaves_nothing_behind() {
+    static BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    let busy = |on: bool| BUSY.store(on, core::sync::atomic::Ordering::Relaxed);
+    for pointing in [false, true] {
+        let p = a_pass(0);
+        let mut t = sat_app(p.los() - 5);
+        t.app.sat_attach(std::boxed::Box::leak(std::boxed::Box::new(Live::new(Flaky(crate::sat::SimSats::new(crate::sat::sample()), &BUSY)))));
+        t.app.sat_clock(Some(p.los() - 5), true, Some(HERE));
+        t.open(crate::screens::nav::Dest::Satellites);
+        t.wait(3000);
+        t.app.sat.cur = Some(p);
+        t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+        t.wait(300);
+        if pointing {
+            t.tap(Key::Digit(0));
+        }
+        t.app.toast = None;
+        let mut fb = FrameBuffer::new();
+        t.render(&mut fb);
+        for on in [true, false, true, false] {
+            busy(on);
+            assert_eq!(t.app.sat_cur().is_none(), on);
+            assert_eq!(first_stale_row(&mut t, &mut fb), None, "pointing {pointing}, unreadable {on}");
+            fb = FrameBuffer::new();
+            t.app.redraw_all();
+            t.render(&mut fb);
+        }
+        for s in 0..60 {
+            t.app.sat_clock(Some(p.los() - 5 + s), true, Some(HERE));
+            t.wait(1000);
+            t.render(&mut fb);
+            assert!(t.app.sat_cur().is_some(), "a pass that has set isn't gone: it is shown, then the next one");
+        }
+        assert_eq!(first_stale_row(&mut t, &mut fb), None, "pointing {pointing}, the pass over");
+    }
 }

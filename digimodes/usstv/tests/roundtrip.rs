@@ -410,6 +410,58 @@ fn keeps_going_after_a_slip() {
     }
 }
 
+/// SSTV-2.7 in a picture's first lines (ferrite#173: receive stopped at line 4 to 8 with the signal still heard):
+/// a slip before four syncs are fitted, in any of the first three frames. The picture goes on as after a later
+/// slip: the lines after it in their places (not a few frames late for the rest of the picture), no wait of many
+/// frames between lines, and, started by its header, it ends whole at its last line. A mode picked by hand
+/// (SSTV-2.5) counts its frames from the first sync it finds, so it is held to the lines and the wait only.
+#[test]
+fn keeps_going_after_a_slip_in_its_first_lines() {
+    // SatRadtel950: Ferrite's own five modes here. Its added modes (PD50, Robot 24 and 72, Wraase SC2, Pasokon P5
+    // and P7) don't yet all come back from a 5 ms gap in their first lines: to do (W8CPT-SatRadtel950-Pro plan).
+    for &m in MODES.iter().filter(|m| ["Robot 36", "Martin M1", "Scottie S1", "PD90", "PD120"].contains(&m.name)) {
+        for vis in [true, false] {
+            let per = (m.frame_us() as u64 * 24_000 / 1_000_000) as usize;
+            let audio = air(m, 24_000, 300.0, vis);
+            // the first frame's start: the silence, the header, the mode's lead
+            let head = if vis { usstv::mode::VIS_US as u64 } else { 0 };
+            let img0 = 12_000 + ((head + m.lead_us() as u64) * 24_000 / 1_000_000) as usize;
+            for frame in 0..3 {
+                for (what, cut, gap) in [("37 ms lost", 24 * 37, 0), ("10 ms lost", 24 * 10, 0), ("5 ms more", 0, 24 * 5)] {
+                    let at = img0 + frame * per + per / 2;
+                    let mut a: Vec<i16> = audio[..at].to_vec();
+                    a.extend(std::iter::repeat_n(0i16, gap));
+                    a.extend_from_slice(&audio[at + cut..]);
+                    let mut d = Decoder::new(24_000);
+                    let mut got = Got::default();
+                    if !vis {
+                        d.force(m, &mut got);
+                    }
+                    // a frame's samples at a time: the longest wait between lines once they come, in frames
+                    let (mut n, mut last_at, mut wait) = (0, None::<usize>, 0);
+                    for (k, c) in a.chunks(per).enumerate() {
+                        d.feed(c, &mut got);
+                        if got.lines.len() != n {
+                            wait = wait.max(last_at.map_or(0, |l| k - l));
+                            (n, last_at) = (got.lines.len(), Some(k));
+                        }
+                    }
+                    let (mean, _) = score(m, &got);
+                    let last = got.lines.iter().map(|l| l.0).max().unwrap_or(0);
+                    let case = format!("{} {}, frame {frame}, {what}", m.name, if vis { "by its header" } else { "picked by hand" });
+                    println!("{case}: {} lines, the last {last}, longest wait {wait} frames, mean error {mean:.1}, end {:?}", got.lines.len(), got.end);
+                    if vis {
+                        assert_eq!(got.end, Some(true), "{case}: not ended at its last line ({} lines, the last {last})", got.lines.len());
+                    }
+                    assert!(got.lines.len() + if vis { 16 } else { 20 } >= m.lines as usize, "{case}: {} lines", got.lines.len());
+                    assert!(wait <= if vis { 6 } else { 8 }, "{case}: {wait} frames with no line");
+                    assert!(mean < 16.0, "{case}: mean {mean}");
+                }
+            }
+        }
+    }
+}
+
 /// SSTV-2.5 with a header: the mode picked by hand, then a sender that sends its VIS anyway (Bob LB5JJ, Dec 8,
 /// 2026: Scottie S1 picked stopped after 4-6 lines, Auto decoded it).
 #[test]
@@ -460,3 +512,38 @@ fn picked_mode_ignores_open_squelch_noise() {
         }
     }
 }
+
+/// `Decoder::init` (written in place, Ferrite's SAFE-8.3) decodes as `Decoder::new` does: the slot is filled with
+/// junk first, so a field `init` missed would show here; the picture's lines and its end are the same, in noise.
+#[test]
+fn init_in_place_decodes_as_new() {
+    let mode = MODES.iter().find(|m| m.name == "Robot 36").unwrap_or(&MODES[0]);
+    let audio = air(mode, 24_000, 0.05, true);
+    let mut a = Got::default();
+    Decoder::new(24_000).feed(&audio, &mut a);
+    let mut slot = Box::new(core::mem::MaybeUninit::<Decoder>::uninit());
+    // SAFETY: bytes into a MaybeUninit, which holds any bytes.
+    unsafe { slot.as_mut_ptr().cast::<u8>().write_bytes(0xA5, core::mem::size_of::<Decoder>()) };
+    let mut b = Got::default();
+    Decoder::init(&mut slot, 24_000).feed(&audio, &mut b);
+    assert!(a.lines.len() > 100, "the reference decoded {} lines", a.lines.len());
+    assert_eq!((a.mode, a.starts, &a.ended, a.end), (b.mode, b.starts, &b.ended, b.end));
+    assert!(a.lines == b.lines, "the lines differ");
+}
+
+/// SSTV-5.7 (ferrite#864): the quiet comes first, exactly as long as asked, and then the same samples as without it.
+#[test]
+fn a_hold_is_quiet_then_the_header_untouched() {
+    for mode in MODES.iter() {
+        let (mut plain, mut held) = (Encoder::new(mode, 48_000, 9_000), Encoder::new(mode, 48_000, 9_000).hold(usstv::HOLD_US));
+        let mut card = Card { h: mode.lines as usize };
+        for i in 0..14_400 {
+            assert_eq!(held.next(&mut card), Some(0), "{} sample {i}", mode.name);
+        }
+        assert_eq!((held.sent(), held.frame()), (0, 0), "the quiet isn't the picture");
+        for i in 0..48_000 {
+            assert_eq!(held.next(&mut card), plain.next(&mut card), "{} sample {i}", mode.name);
+        }
+    }
+}
+

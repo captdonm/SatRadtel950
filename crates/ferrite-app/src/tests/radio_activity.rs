@@ -521,7 +521,7 @@ fn band_scope() {
 fn tone_search() {
     let mut t = T::new();
     t.open(Dest::ToneSearch);
-    assert!(matches!(t.app.screen(), Screen::ToneSearch(_)));
+    assert!(matches!(t.app.screen(), Screen::Probe(p) if !p.count));
     assert!(t.cmds().contains(&RadioCmd::ToneSearch { slot: 0, on: true }));
     t.tap(Key::Exit); // nothing found: BACK leaves
     assert_eq!(t.app.screen(), Screen::Home);
@@ -565,7 +565,7 @@ fn tone_search_on_a_channel_is_not_saved() {
 fn frequency_counter() {
     let mut t = T::new();
     menu0(&mut t, &[3, 2]);
-    assert!(matches!(t.app.screen(), Screen::Counter(_)));
+    assert!(matches!(t.app.screen(), Screen::Probe(p) if p.count));
     assert!(t.cmds().contains(&RadioCmd::Counter(true)));
     t.live.mode = ModeLive::Probe { freq: mhz(147) + 15_000, rssi: -40, tone: 0 };
     t.wait(100);
@@ -573,6 +573,66 @@ fn frequency_counter() {
     assert_eq!(t.app.screen(), Screen::Home);
     assert_eq!(t.freq(), mhz(147) + 15_000);
     assert!(t.cmds().contains(&RadioCmd::Counter(false)), "TSRCH-8: it only ever received");
+}
+
+/// TSRCH-17 (ferrite#775): a reading a few hundred Hz off shows, lists and copies as its channel.
+#[test]
+fn counter_copies_the_channel() {
+    let mut t = T::new();
+    menu0(&mut t, &[3, 2]);
+    for off in [27, 31, 24] {
+        t.live.mode = ModeLive::Probe { freq: mhz(146) + 52_000 + off, rssi: -40, tone: 0 };
+        t.wait(100);
+    }
+    assert_eq!((t.app.radio.hits[0].what, t.app.radio.hits[1].what), (mhz(146) + 52_000, 0), "one hit, on the channel");
+    assert!(line_of(&t, "counter ").starts_with("counter freq=146.52000"));
+    assert!(line_of(&t, "counter ").ends_with(" raw=14652024"), "as measured: {}", line_of(&t, "counter "));
+    t.tap(Key::Menu);
+    assert_eq!(t.freq(), mhz(146) + 52_000);
+}
+
+/// TSRCH-7, TSRCH-18 (ferrite#775): with a tone heard, OK sets the frequency and the RX tone, then asks about TX;
+/// BACK there leaves TX. The tone stays with its frequency after the signal goes; another frequency has none.
+#[test]
+fn counter_copies_the_tone() {
+    let mut t = T::new();
+    let probe = |f: u32, tone: u16| ModeLive::Probe { freq: f, rssi: -40, tone };
+    for tx in [false, true] {
+        menu0(&mut t, &[3, 2]);
+        t.live.mode = probe(mhz(446) + 9_375, 885);
+        t.wait(100);
+        assert!(line_of(&t, "counter ").contains(" tone=\"T 88.5\" ask=0"), "{}", line_of(&t, "counter "));
+        t.live.mode = probe(mhz(146) + 52_027, 0);
+        t.wait(100);
+        assert!(line_of(&t, "counter ").contains(" tone=\"\""), "another carrier: not known yet");
+        t.live.mode = probe(mhz(146) + 52_027, 1000);
+        t.wait(100);
+        t.live.mode = probe(0, 0); // unkeyed
+        t.wait(100);
+        t.tap(Key::Menu);
+        assert!(line_of(&t, "counter ").contains(" tone=\"T 100.0\" ask=1"), "{}", line_of(&t, "counter "));
+        assert_eq!((t.freq(), t.app.slot(0).cfg().rx_tone, t.app.slot(0).cfg().tx_tone), (mhz(146) + 52_000, 1000, 0));
+        t.live.mode = probe(mhz(446) + 9_375, 885); // another radio keyed meanwhile changes nothing here
+        t.wait(100);
+        t.tap(if tx { Key::Menu } else { Key::Exit });
+        assert_eq!(t.app.screen(), Screen::Home);
+        assert_eq!(t.app.slot(0).cfg().tx_tone, if tx { 1000 } else { 0 });
+        assert_eq!(t.freq(), mhz(146) + 52_000);
+    }
+}
+
+/// TSRCH-7, TSRCH-18: looked for and none heard: OK copies the frequency and leaves the VFO's tones.
+#[test]
+fn counter_without_a_tone_leaves_the_tones() {
+    let mut t = T::new();
+    t.app.slots[0].cfg_mut().rx_tone = 885;
+    menu0(&mut t, &[3, 2]);
+    t.live.mode = ModeLive::Probe { freq: mhz(147) + 15_000, rssi: -40, tone: ferrite_core::counttone::NONE };
+    t.wait(100);
+    assert!(line_of(&t, "counter ").contains(" tone=\"none\""), "{}", line_of(&t, "counter "));
+    t.tap(Key::Menu);
+    assert_eq!(t.app.screen(), Screen::Home);
+    assert_eq!((t.freq(), t.app.slot(0).cfg().rx_tone), (mhz(147) + 15_000, 885));
 }
 
 /// TSRCH-10.1, TSRCH-10.2, TSRCH-11: only 64–1300 MHz outside 630–756 counts; # freezes the reading while the list
@@ -589,7 +649,7 @@ fn counter_range_and_hold() {
     t.live.mode = ModeLive::Probe { freq: mhz(1_296), rssi: -60, tone: 0 };
     t.wait(100);
     t.tap(Key::Hash);
-    assert!(matches!(t.app.screen(), Screen::Counter(c) if c.hold && c.held == mhz(1_296)));
+    assert!(matches!(t.app.screen(), Screen::Probe(c) if c.hold && c.held == mhz(1_296)));
     t.live.mode = ModeLive::Probe { freq: mhz(446) + 6_250, rssi: -40, tone: 0 };
     t.wait(100);
     assert_eq!(t.app.radio.hits[0].what, mhz(446) + 6_250, "held, it keeps listening");
@@ -952,7 +1012,7 @@ fn rx_only_channel_refuses() {
     t.tap(Key::VfoMem); // channel mode: Calling, 146.520
     assert!(t.app.slot(0).on_channel());
     t.app.open(Dest::ChannelEdit);
-    t.app.screen = Screen::ChEdit(ChEdit { cell: 3 + 9 }); // RX only
+    t.app.screen = Screen::ChEdit(ChEdit::slot(3 + 9)); // RX only
     t.knob(1);
     assert!(t.app.slot(0).ch.unwrap().flags & crate::chan::FLAG_RX_ONLY != 0, "the editor sets it");
     assert!(matches!(t.app.pop_write(), Some(crate::chan::ChanWrite::Put { ch, .. }) if ch.flags & crate::chan::FLAG_RX_ONLY != 0), "and saves it");
@@ -969,7 +1029,7 @@ fn rx_only_channel_refuses() {
     assert!(t.cmds().contains(&RadioCmd::SlotParam { slot: 0, param: ferrite_core::msg::Param::RxOnly, value: 1 }));
     t.tap(Key::Menu); // the fix: the channel editor
     assert!(matches!(t.app.screen(), Screen::ChEdit(_)));
-    t.app.screen = Screen::ChEdit(ChEdit { cell: 3 + 9 });
+    t.app.screen = Screen::ChEdit(ChEdit::slot(3 + 9));
     t.knob(1);
     t.hold(Key::Exit);
     ptt(&mut t, true);
@@ -1041,7 +1101,7 @@ fn side2_held_alone_is_the_counter() {
     t.app.key_down(Key::Side(2), t0, &s);
     t.app.tick(t0 + 800, &t.live, &s);
     t.app.key_up(Key::Side(2), t0 + 900, &s);
-    assert!(matches!(t.app.screen(), Screen::Counter(_)), "{}", t.app.screen().name());
+    assert!(matches!(t.app.screen(), Screen::Probe(p) if p.count), "{}", t.app.screen().name());
     t.app.key_down(Key::Exit, t0 + 1000, &s);
     t.app.key_up(Key::Exit, t0 + 1050, &s);
     assert!(matches!(t.app.screen(), Screen::Home), "{}", t.app.screen().name());
@@ -2223,16 +2283,16 @@ fn random_use_keeps_modes_in_step() {
             seen.insert(std::format!("{m:?}"));
             assert_eq!(m, t.app.wanted_mode(), "seed {seed} step {step} ({what}): reconciled");
             assert_eq!(radio, (kind(m), t.app.radio.fm_on), "seed {seed} step {step} ({what}): the Radio task runs what the app thinks");
-            let fm = m == Mode::Fm || m == Mode::Strip && t.app.bcast_slot().is_some();
+            let fm = m == Mode::Fm || m == Mode::Strip && t.app.bcast_plays(); // BCR-6.1: not an off slot
             assert_eq!(t.app.radio.fm_on, fm, "seed {seed} step {step} ({what}): the broadcast plays in FM, or beside the strip");
             if radio == (Some(Kind::Sweep), true) {
                 beside += 1;
                 assert_eq!(m, Mode::Strip, "seed {seed} step {step} ({what}): only home's strip sweeps beside a broadcast");
                 assert!(!t.app.in_bcast_band(t.app.active), "seed {seed} step {step} ({what}): not with the broadcast slot active (HOME-14)");
             }
-            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::ToneSearch(_) | Screen::Counter(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_));
+            let mode_screen = |s: &Screen| matches!(s, Screen::Scope(_) | Screen::Probe(_) | Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) | Screen::Acars(_));
             if t.app.screen() == Screen::Home && t.app.set.layout == 0 && !t.app.back.iter().flatten().any(mode_screen) {
-                let want = if t.app.bcast_slot().is_some() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
+                let want = if t.app.bcast_plays() && t.app.radio.keyed.is_none() { Mode::Fm } else { Mode::Off };
                 assert_eq!(m, want, "seed {seed} step {step} ({what}): home is normal receive, or the broadcast slot's");
             }
             if let Some(b) = t.app.bcast_slot() {
@@ -2359,7 +2419,7 @@ fn counter_readback() {
     t.tap(Key::Hash);
     t.live.mode = ModeLive::Probe { freq: mhz(446) + 6_250, rssi: -40, tone: 0 };
     t.wait(100);
-    assert!(line_of(&t, "counter ").starts_with("counter freq=147.15000") && line_of(&t, "counter ").ends_with("hold=1"));
+    assert!(line_of(&t, "counter ").starts_with("counter freq=147.15000") && line_of(&t, "counter ").contains(" hold=1 "));
 }
 
 /// TSRCH-13, LINK-19: a card showing a tone hint says what it reads ("Heard 88.5", TONE-20.5's two forms).
@@ -2869,6 +2929,57 @@ fn aprs_mute_follows_the_setting_and_star() {
     assert!(t.app.set.aprs_mute, "the setting untouched without APRS mode");
 }
 
+/// APRS-2, APRS-15.2 (ferrite#832): Mute speaker holds in KISS, Tracker and Pager as in APRS mode, going from one to
+/// another too; \* on C there is kept; Off leaves C heard. On the RM-08, whose A/B key never makes C active, the
+/// setting is the only way to mute the pager.
+#[test]
+fn mute_speaker_in_kiss_tracker_and_pager() {
+    let mut t = ready();
+    let c = 1 << crate::aprs::APRS_SLOT;
+    t.app.set.bt = true;
+    let to = |t: &mut T, v: u8| {
+        t.app.set_aprs_select(v);
+        t.wait(100);
+        assert_eq!(t.app.set.aprs_select(), v);
+        t.app.mute & c != 0
+    };
+    for (v, muted) in [(3, true), (1, true), (2, true), (3, true), (4, true), (1, true), (0, false), (4, true), (0, false)] {
+        assert_eq!(to(&mut t, v), muted, "0 5 3 at {v}");
+    }
+    t.app.active = crate::aprs::APRS_SLOT;
+    for v in [3, 1, 4] {
+        to(&mut t, v);
+        t.tap(Key::Star);
+        assert!(t.app.mute & c == 0 && !t.app.set.aprs_mute, "\\* is the setting at {v}");
+        to(&mut t, 0);
+        assert!(!to(&mut t, v), "kept: heard at {v}");
+        crate::screens::groups::change(&mut t.app, &[5, 9, 6], 1);
+        assert_ne!(t.app.mute & c, 0, "the menu mutes C at once at {v}");
+    }
+    to(&mut t, 0);
+    t.tap(Key::Star);
+    assert!(t.app.mute & c != 0 && t.app.set.aprs_mute);
+    assert!(to(&mut t, 4), "muted in Pager");
+    assert!(!to(&mut t, 0), "heard again after");
+}
+
+/// APRS-15.2 (ferrite#832): the radio comes up with C muted in KISS, before a packet can be heard.
+#[test]
+fn powered_up_in_kiss_c_is_muted() {
+    for (mute, want) in [(true, 1 << crate::aprs::APRS_SLOT), (false, 0)] {
+        let set = crate::tests::set();
+        (set.kiss_port, set.aprs_mute) = (1, mute);
+        let mut app = App::new(set, crate::tests::alert());
+        app.c_settled(); // as the kept state's load ends
+        assert_eq!(app.mute, want);
+        let set = crate::tests::set();
+        (set.pocsag_on, set.aprs_mute) = (true, mute);
+        let mut app = App::new(set, crate::tests::alert());
+        app.c_settled();
+        assert_eq!(app.mute, want, "Pager too");
+    }
+}
+
 /// DEC-6.1, LINK-19: DTMF heard on a slot takes its card's state word, in green ("DTMF 101#"), ahead of a tone
 /// hint; gone again when the Radio task clears it. 0 4 3 is on by default, off in Low Power Mode (DEC-6).
 #[test]
@@ -3084,7 +3195,7 @@ fn speaker_mic_gain_is_its_own_setting() {
     got.load(&mut SliceSource(&v.0));
     assert_eq!((got.mic_gain, got.spk_gain), (7, 12));
     let mut old = crate::settings::Settings::DEFAULT;
-    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::SPK_GAIN_BYTES - crate::persist::BYTES_0915]));
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::SPK_GAIN_BYTES - crate::persist::BYTES_0915 - crate::persist::BYTES_0917]));
     assert_eq!((old.mic_gain, old.spk_gain, old.deemph), (7, 9, t.app.set.deemph), "before 0 8 3 2: 9, the rest in place");
     let mut bad = crate::settings::Settings { spk_gain: 0, ..crate::settings::Settings::DEFAULT };
     bad.sanitize();

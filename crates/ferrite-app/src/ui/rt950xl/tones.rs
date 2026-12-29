@@ -14,6 +14,9 @@ use ferrite_ui::widgets as w;
 
 /// [`Tones`]'s drawing.
 pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+    // the two pages' rows, pickers and notes are in different places: a page starts from blank (the other's showed
+    // around this one's)
+    app.new_page(lcd, this.row as u32 / 2 + 1);
     app.editor_head(lcd, cx);
     let (rx, tx) = (get(app, true), get(app, false));
     let page = this.row / 2;
@@ -49,7 +52,8 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
     // (on the short screen the values at the left, the note beside them)
     if app.dirty(R_INFO, Mix::new().h(&page).h(&m).get()) {
         let names: [&[u8]; 4] = MODE_NAMES.map(|n| n.as_bytes());
-        ferrite_ui::canvas::banded(lcd, 8, CY, W - 16, w::CHIP_H, BG, |lcd| w::chips_sel(lcd, 8, CY, W - 16, &names, Some(m as usize), BG));
+        // (from x 4: the four chips are 232 px in the 16 px text, and chips_sel leaves out one that doesn't fit)
+        ferrite_ui::canvas::banded(lcd, 4, CY, W - 8, w::CHIP_H, BG, |lcd| w::chips_sel(lcd, 4, CY, W - 8, &names, Some(m as usize), BG));
     }
     if app.dirty(R_SUB, Mix::new().h(&page).h(&t).get()) {
         // (the short screen's starts under the modes' chips, which end 3 px under PY - 6)
@@ -58,7 +62,7 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
                 w::field(lcd, PX, PW, PY, PY + 3 * PH, PY + 31, b"No tone", const { &w::st(&BODY, DIM, BG, Align::Center) });
             } else {
                 let (lo, n) = mode_range(m);
-                picker(lcd, PX, PY, PW, 3, PH, tone_index(t) - lo, n, |i, b| text(tone_at(lo + i), b), BG);
+                picker(lcd, PX, PY, PW, 3, PH, tone_index(t) - lo, n, &|i, b| text(tone_at(lo + i), b), BG);
             }
         });
     }
@@ -109,7 +113,7 @@ pub(crate) const PH: i32 = 19;
 #[inline(always)]
 pub(crate) fn side_note(lcd: &mut impl Panel, s: &[u8], c: u16) {
     ferrite_ui::canvas::banded(lcd, SIDE_X, PY - 2, W - 8 - SIDE_X, 3 * BODY_STEP + 4, BG, |lcd| {
-        crate::screens::parts::wrap(lcd, SIDE_X, W - 8 - SIDE_X, PY + BODY_ASC, BODY_STEP, 3, s, &BODY, c, BG);
+        crate::screens::parts::wrap(lcd, SIDE_X, W - 8 - SIDE_X, PY + BODY_ASC - 2, BODY_STEP, 3, s, &BODY, c, BG);
     });
 }
 
@@ -138,7 +142,7 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
     let end = this.row == 2;
     if app.dirty(R_SUB, Mix::new().h(&1u8).h(&this.row).h(&v).get()) {
         // (the page has no modes' chips: the picker as wide as the rows, its note under it)
-        picker(lcd, PX + 40, CY, W - 16 - 80, 3, PH, v as i32, n as i32, |i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
+        picker(lcd, PX + 40, CY, W - 16 - 80, 3, PH, v as i32, n as i32, &|i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
     }
     if app.dirty(R_NOTE, Mix::new().h(&1u8).h(&end).get()) {
         // the radio's own setting for this row: End tone 0 8 4, Tail removal 0 8 8 2
@@ -150,5 +154,5 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
     }
     // (under the note: two lines, the path where the second has room)
     const HY: i32 = CY + 3 * PH + 3 + 2 * BODY_STEP + 4;
-    app.help_txt(lcd, HY, w::HINT_Y - 2 - HY, txt!("This channel's end tone and tail removal."), b"MENU 4");
+    app.help_txt(lcd, HY, w::HINT_Y - 2 - HY, txt!("This channel's end tone and tail removal.", rm08 = "Its end tone and tail.", xl = "This channel's end tone and tail."), b"MENU 4");
 }

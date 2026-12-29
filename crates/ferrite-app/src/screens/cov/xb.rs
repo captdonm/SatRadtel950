@@ -25,7 +25,8 @@ fn running(x: XbLive) -> T {
     t
 }
 
-/// XB-3, XB-9: the grid's timeout steps through its list (30 s to 10 min) and power stays at Low or Mid.
+/// XB-3, XB-9: the grid's timeout steps through its list (30 s to 10 min) and power stays at Low or Mid, on the
+/// RM-08 at Low, a Mid stored by an earlier build included.
 #[test]
 fn grid_timeout_and_power() {
     let mut t = start_page();
@@ -41,7 +42,16 @@ fn grid_timeout_and_power() {
     t.shows("10 min");
     t.tap(Key::Left); // power
     t.knob(3);
-    assert_eq!(t.app.set.xb.power, 1, "never above Mid");
+    if ferrite_core::model::MODEL.id == 2 {
+        assert_eq!(t.app.set.xb.power, 0, "the RM-08: Low only");
+        t.shows("Low");
+        t.app.set.xb.power = 1;
+        assert_eq!(t.app.set.xb.level(), 0, "a stored Mid keys Low");
+        t.knob(-1);
+        t.shows("Low");
+        return;
+    }
+    assert_eq!((t.app.set.xb.power, t.app.set.xb.level()), (1, 1), "never above Mid");
     t.shows("Mid");
 }
 
@@ -64,6 +74,22 @@ fn checks_squelch_and_shift() {
     t.shows_unless_large("# Start"); // (the RM-08: the hint bar's # Start is the button)
 }
 
+/// XB-2: a side that could never transmit (AM, an emergency frequency) stops the start and says which and why; the
+/// Radio task would refuse its every pass. One way, the side only listened to may be either.
+#[test]
+fn checks_a_side_that_never_transmits() {
+    let mut t = start_page();
+    let s2 = t.app.set.xb.side2 as usize;
+    t.app.slots[s2].cfg.mode = 2;
+    t.draw();
+    t.shows("Side 2: AM, receive only");
+    t.tap(Key::Hash);
+    assert!(!xb::running(&t.app), "refused");
+    t.app.slots[s2].cfg.mode = 0;
+    t.draw();
+    t.hides("receive only");
+}
+
 /// XB-16, XB-17: running and ready: "READY listening both", the run time in hours and minutes, what opens each
 /// side (carrier, its tone, or the tone it needs), the last pass and its direction, the strip both ways.
 #[test]
@@ -79,6 +105,7 @@ fn running_ready() {
     t.shows("Last");
     t.shows("1 min ago");
     t.shows("3 \u{b7} 2 min");
+    t.shows("Duty, 10 min"); // XB-17: the cells' labels whole
     t.reads("hints \"Any key\" \"Stop\" \"SIDE1\" \"Listen\"");
     let f = t.app.set.xb.timeout_10s;
     t.knob(1);

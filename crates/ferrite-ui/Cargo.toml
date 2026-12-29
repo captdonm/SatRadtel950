@@ -12,10 +12,14 @@ description = "Ferrite's screens and drawing layer: 4-bit anti-aliased text and 
 [features]
 # The PC frame buffer (`fb`), for the simulator and snapshot tests.
 std = []
+# The drawing as commands for a viewer (`tee`, LINK-80.1): the RM-08's firmware, and what reads its stream.
+tee = []
 # The drawing profile (`prof`): bench builds.
 prof = []
 # Host tests: text the drawing cut off without being asked to ([`clipcheck`]); never in the radio's image.
 clipcheck = ["std"]
+# Host tests: each text's and icon's colours as the theme shows them ([`contrast`]); never in the radio's image.
+contrast = ["std"]
 # The radio this build is for (ferrite_core::model). Without it: the RT-950 Pro. Only the top-level binaries turn
 # it on (firmware, reader, restorer, sim, sim-web); a library never does, so a build is for one radio throughout.
 # It also picks the text roles' sizes (`fonts`): the RM-08's text is never under 16 px.
@@ -36,6 +40,10 @@ logo-builtin = []
 [dependencies]
 ufmt.workspace = true
 ferrite-core.workspace = true
+
+[[example]]
+name = "screen_view"
+required-features = ["std", "tee"]
 
 [lints]
 workspace = true

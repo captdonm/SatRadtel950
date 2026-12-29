@@ -31,6 +31,29 @@ fn power_on_message() {
     assert_eq!(t.app.set.pon_text.as_bytes(), b"HI");
 }
 
+/// KEY-12, TEXT-10 (ferrite#844): the hint bar's # names the mode the keys type in, not the one # goes to; a callsign
+/// has capitals and digits only.
+#[test]
+fn the_hash_hint_is_the_mode_in_use() {
+    let mode = |t: &T| t.app.screen.hints(&t.app).as_slice().iter().find(|h| h.0 == "#").unwrap().1;
+    let mut t = T::new();
+    open(&mut t, TextFor::PowerOn);
+    for _ in 0..3 {
+        let (named, n) = (mode(&t), t.app.text.len());
+        t.tap(Key::Digit(2));
+        t.wait(1100);
+        assert_eq!(t.app.text.as_bytes()[n], named.as_bytes()[if named == "123" { 1 } else { 0 }], "{named}");
+        t.tap(Key::Hash);
+    }
+    assert_eq!(mode(&t), "SYM");
+    open(&mut t, TextFor::Callsign);
+    assert_eq!(mode(&t), "ABC");
+    t.tap(Key::Hash);
+    assert_eq!(mode(&t), "123");
+    t.tap(Key::Hash);
+    assert_eq!(mode(&t), "ABC");
+}
+
 /// DEC-4: the pager capcode is digits only: * changes nothing, the hints have no mode; it starts as the
 /// capcode kept, and a capcode over 21 bits is refused.
 #[test]
@@ -61,7 +84,7 @@ fn clock_by_hand() {
     let mut t = T::new();
     open(&mut t, TextFor::Clock);
     t.shows("Date and time");
-    t.shows_start("Year, month, day, hour, minute: 202610081430. Local time.");
+    t.shows_start(by_radio!("Year, month, day, hour, minute: 202610081430. Local time.", rm08 = "Local year, month, day, hour"));
     for d in [2, 0, 2, 6, 1, 3] {
         t.tap(Key::Digit(d));
     }
@@ -131,4 +154,14 @@ fn rename_a_channel_on_a_slot() {
     t.app.text = ferrite_ui::text::Buf::from(b"Renamed");
     t.tap(Key::Menu);
     assert_eq!(t.app.slot(a).ch.unwrap().name(), b"Renamed");
+}
+
+/// KEY-12: the help under the keypad is there to its last word, for every kind of text (the clip check's `ended`: a
+/// channel name's stopped at "* is a").
+#[test]
+fn the_help_fits() {
+    for to in [TextFor::PowerOn, TextFor::Callsign, TextFor::Clock, TextFor::Capcode, TextFor::ReplyTo, TextFor::AprsPath] {
+        let mut t = T::new();
+        open(&mut t, to);
+    }
 }

@@ -8,8 +8,9 @@
 //!   erases anything. A power cut mid-append leaves a torn record after the newest: mount blanks it through the
 //!   scratch sector (or erases a sector a cut erase left as noise).
 //! - [`Waypoints`]: up to 256 records of 32 bytes in WAYPOINTS, kept packed oldest first, so the list (newest
-//!   first) is the slots backwards. Adding programs the next slot; deleting moves the later ones down a slot,
-//!   sector by sector through the scratch sector (a cut can leave one waypoint twice, never lose one).
+//!   first) is the slots backwards. Adding programs the next slot; deleting one or several moves the later ones
+//!   down over them, every sector after the first once, as one run through the scratch ring (a cut leaves the
+//!   list as it was or without them all).
 //! - [`Contacts`]: up to 128 records of 32 bytes in CONTACTS, kept in callsign order ([`Packed`], as the
 //!   waypoints): saving one moves the later ones up a slot, last sector first.
 //! - The APRS settings and the quick messages: one record in two copies (APRS's first two sectors), kept like
@@ -183,6 +184,13 @@ impl Ring {
         (u32_at(&b, 0) == seq && b[8..10] == MAGIC).then_some(b)
     }
 
+    /// The first [`MSG_HEAD`] bytes of the record with this sequence number (checked as [`Ring::head`]'s).
+    pub fn head_of<N: Nor>(&self, f: &Flash<N>, seq: u32) -> Option<[u8; MSG_HEAD]> {
+        let mut b = [0u8; MSG_HEAD];
+        f.read(self.addr(seq), &mut b).ok()?;
+        (u32_at(&b, 0) == seq && b[8..10] == MAGIC).then_some(b)
+    }
+
     /// The age of record `b` (INBOX-6.1).
     pub fn ago(&self, b: &[u8; REC as usize], c: Clock) -> u32 {
         c.ago(u32_at(b, 4), b[CLOCK] == 0, u32_at(b, 0) >= self.boot.get())
@@ -239,9 +247,13 @@ impl Ring {
 
     /// Clears bits of one byte outside the CRC (`at` is 10 or past the body) of the record with this seq.
     pub fn mark<N: Nor>(&self, f: &Flash<N>, seq: u32, at: usize, value: u8) -> Result {
-        let Some(b) = self.by_seq(f, seq) else { return Ok(()) };
+        self.by_seq(f, seq).map_or(Ok(()), |b| self.mark_in(f, &b, at, value))
+    }
+
+    /// [`Ring::mark`] on a record already read: a chip that stopped answering since is an error here, not "gone".
+    pub fn mark_in<N: Nor>(&self, f: &Flash<N>, b: &[u8; REC as usize], at: usize, value: u8) -> Result {
         if b[at] & value != b[at] {
-            f.program(self.addr(seq) + at as u32, &[b[at] & value])?;
+            f.program(self.addr(rec_seq(b)) + at as u32, &[b[at] & value])?;
         }
         Ok(())
     }
@@ -433,6 +445,24 @@ pub fn msg_open(b: &[u8; REC as usize], peer: &Buf<10>, txt: &Buf<67>) -> bool {
     m.peer == *peer && m.text == *txt && msg_is_open(b)
 }
 
+/// How much of a message record tells whose it is and whether it is read (to the end of the station).
+pub const MSG_HEAD: usize = 22;
+
+/// APRS-61.1: a message's head, from a record's first bytes.
+pub fn msg_head(b: &[u8; MSG_HEAD]) -> ferrite_app::data::MsgHead {
+    ferrite_app::data::MsgHead { seq: u32_at(b, 0), peer: text(&b[12..22]), unread: b[11] != 0 && b[READ] == 0xFF }
+}
+
+/// Whether record `b` is a message with `peer` (any case), either way.
+pub fn msg_with(b: &[u8; REC as usize], peer: &Buf<10>) -> bool {
+    text::<10>(&b[12..22]).as_bytes().eq_ignore_ascii_case(peer.as_bytes())
+}
+
+/// Record `b`'s sequence number.
+pub fn rec_seq(b: &[u8; REC as usize]) -> u32 {
+    u32_at(b, 0)
+}
+
 /// APRS-46.1: whether record `b` was deleted (it stays in the ring, skipped, until the ring wraps over it).
 pub fn msg_deleted(b: &[u8; REC as usize]) -> bool {
     b[FINAL] & 0x10 == 0
@@ -561,6 +591,19 @@ pub fn wp_decode(b: &[u8; WP_LEN as usize]) -> Option<Waypoint> {
     Some(Waypoint { name: text(&b[..16]), pos: Pos { lat: u32_at(b, 16) as i32, lon: u32_at(b, 20) as i32 }, src })
 }
 
+/// The first `n` record places of the packed sector at `base` each hold one (all of them: the sector is whole; a cut
+/// erase or copy leaves some that don't check).
+pub(crate) fn holds<N: Nor>(f: &Flash<N>, base: u32, n: u32) -> Result<bool> {
+    let mut b = [0u8; WP_LEN as usize];
+    for k in 0..n {
+        f.raw_read(base + k * WP_LEN, &mut b)?;
+        if !Packed::valid(&b) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// 32-byte records packed from slot 0 over whole sectors, 127 to a sector (the last 32 bytes stay free for the
 /// scratch footer); a record is held when its CRC-16 (bytes 30..32, over 0..30) is good. The waypoints keep them
 /// oldest first, the contacts in callsign order.
@@ -656,7 +699,7 @@ impl Packed {
             f.program(self.addr(n), rec)?;
         } else {
             for sec in (slot as u32 / WP_PER..=n as u32 / WP_PER).rev() {
-                self.shift(f, sec, slot, n + 1, Some(rec))?;
+                self.shift(f, sec, slot, n + 1, rec)?;
             }
         }
         self.count.set(n + 1);
@@ -679,22 +722,49 @@ impl Packed {
         Ok(true)
     }
 
-    /// Takes the record out of `slot`: the later ones move down a slot, first sector first.
+    /// Takes the record out of `slot`: the later ones move down a slot.
     pub fn remove<N: Nor>(&self, f: &Flash<N>, slot: u16) -> Result<bool> {
+        self.remove_all(f, slot, &|s| s == slot)
+    }
+
+    /// Takes every record `gone` names out, `first` the first of them: the later ones move down over them, the sectors
+    /// from there on rewritten once however many go (ferrite#779: one rewrite of them all a record took minutes), and
+    /// all of it before or after whatever a cut ([`scratch::rewrite_run`]). False when there is no such record.
+    pub fn remove_all<N: Nor>(&self, f: &Flash<N>, first: u16, gone: &dyn Fn(u16) -> bool) -> Result<bool> {
         let n = self.count.get();
-        if slot >= n {
+        if first >= n {
             return Ok(false);
         }
-        for sec in slot as u32 / WP_PER..=(n as u32 - 1) / WP_PER {
-            self.shift(f, sec, slot, n - 1, None)?;
-        }
-        self.count.set(n - 1);
+        let sec = first as u32 / WP_PER;
+        // The next record to place: the pieces come in order
+        let from = Cell::new((sec * WP_PER) as u16);
+        let kept = Cell::new(from.get());
+        scratch::rewrite_run(f, self.start + sec * SECTOR, (n as u32 - 1) / WP_PER - sec + 1, &|o, piece| {
+            for (r, chunk) in piece.chunks_mut(WP_LEN as usize).enumerate() {
+                if o % SECTOR / WP_LEN + r as u32 >= WP_PER {
+                    continue;
+                }
+                let mut k = from.get();
+                while k < n && gone(k) {
+                    k += 1;
+                }
+                if k < n {
+                    let _ = f.raw_read(self.addr(k), chunk);
+                    kept.set(kept.get() + 1);
+                    k += 1;
+                } else {
+                    chunk.fill(0xFF);
+                }
+                from.set(k);
+            }
+        })?;
+        self.count.set(kept.get());
         Ok(true)
     }
 
-    /// Rewrites sector `sec` for a list of `len` records after an insert at `at` (`rec` Some: slot `at` gets it,
-    /// later slots the one below) or a removal at `at` (None: later slots take the one above).
-    fn shift<N: Nor>(&self, f: &Flash<N>, sec: u32, at: u16, len: u16, rec: Option<&[u8; WP_LEN as usize]>) -> Result {
+    /// Rewrites sector `sec` for a list of `len` records after an insert at `at`: slot `at` gets `rec`, later slots
+    /// the one below.
+    fn shift<N: Nor>(&self, f: &Flash<N>, sec: u32, at: u16, len: u16, rec: &[u8; WP_LEN as usize]) -> Result {
         scratch::rewrite(f, self.start + sec * SECTOR, &|o, piece| {
             for (r, chunk) in piece.chunks_mut(WP_LEN as usize).enumerate() {
                 let k = o / WP_LEN + r as u32;
@@ -704,14 +774,10 @@ impl Packed {
                 }
                 if slot >= len as u32 {
                     chunk.fill(0xFF);
-                } else if let Some(rec) = rec {
-                    if slot == at as u32 {
-                        chunk.copy_from_slice(rec);
-                    } else {
-                        let _ = f.raw_read(self.addr(slot as u16 - 1), chunk);
-                    }
+                } else if slot == at as u32 {
+                    chunk.copy_from_slice(rec);
                 } else {
-                    let _ = f.raw_read(self.addr(slot as u16 + 1), chunk);
+                    let _ = f.raw_read(self.addr(slot as u16 - 1), chunk);
                 }
             }
         })

@@ -3,6 +3,7 @@
 //! (uwspr), about 12.75 KB each, join when their audio path is in (milestone 6); the budget below already holds
 //! them.
 
+#[cfg(not(target_os = "none"))]
 use udsc::Receiver as Dsc;
 use uafsk::Demodulator as Afsk;
 
@@ -12,19 +13,48 @@ pub const RATE_HZ: u32 = 24_000;
 /// RAM the slot may take: FT8's or WSPR's footprint.
 pub const BUDGET: usize = 13 * 1024;
 
+/// `repr(u8)` (SAFE-8.3): each variant is laid out as a `repr(C)` struct of the tag and its decoder, so [`put`] can
+/// write a decoder straight into the slot instead of building it on the stack and copying it in.
 #[allow(clippy::large_enum_variant)] // the slot is as large as its largest decoder by design
+#[repr(u8)]
 pub enum Decoder {
-    Off,
+    Off = 0,
     /// APRS and other 1200-baud AFSK packet (uaprs parses the frames).
-    Afsk(Afsk),
-    /// Marine DSC, channel 70.
-    Dsc(Dsc),
+    Afsk(Afsk) = 1,
+    /// Marine DSC, channel 70. Out of the radio's image while nothing there starts it (roadmap 6c; 3.4 KB).
+    #[cfg(not(target_os = "none"))]
+    Dsc(Dsc) = 2,
     /// SSTV pictures (chapter 27a), while the SSTV screen is open.
-    Sstv(usstv::Decoder),
+    Sstv(usstv::Decoder) = 3,
     /// ACARS (ACARS-11), while the ACARS screen is open and the radio tuned for it.
-    Acars(crate::acarsrx::Demod),
+    Acars(crate::acarsrx::Demod) = 4,
     /// CW IDs (DEC-25), on the slot heard while 0 4 6 is on and APRS doesn't want the slot.
-    Cw(udsp::cw::Decoder),
+    Cw(udsp::cw::Decoder) = 5,
+}
+
+/// One variant of [`Decoder`] as the language lays it out under `repr(u8)`: the tag, then the decoder.
+#[repr(C)]
+struct Slot<T> {
+    tag: u8,
+    val: T,
+}
+
+/// SAFE-8.3: put a decoder in the slot where it lives. `*d = Decoder::Sstv(..)` built the 8 KB SSTV decoder in a
+/// frame of its own and copied it over (`set_sstv`'s frame was 8056 B, on top of whatever the DSP task's interrupt
+/// preempted); written through the variant's own address, the constructor fills the slot directly. The tag goes
+/// last, so the slot reads Off until the decoder is whole.
+#[inline(always)]
+fn put<T>(d: &mut Decoder, tag: u8, init: impl FnOnce(&mut core::mem::MaybeUninit<T>)) {
+    *d = Decoder::Off; // the old one dropped first; Off is the tag alone
+    let p = (d as *mut Decoder).cast::<Slot<core::mem::MaybeUninit<T>>>();
+    // SAFETY: under `repr(u8)` every variant `V(T) = tag` is laid out as `Slot<T>` (the Reference, "Primitive
+    // representation of enums with fields"), and `MaybeUninit<T>` as `T`; the caller's tag is T's variant, `d` is
+    // valid and exclusively ours, `init` leaves a whole T (`MaybeUninit::write`, or a field-by-field init that
+    // returns it assumed init), and the slot holds Off (nothing to drop) until the tag makes it that variant.
+    unsafe {
+        init(&mut *core::ptr::addr_of_mut!((*p).val));
+        core::ptr::addr_of_mut!((*p).tag).write(tag);
+    }
 }
 
 /// A screen that takes the slot while it's open, the other decoders waiting (SSTV-1, ACARS-11).
@@ -43,6 +73,7 @@ pub enum Found<'a> {
     Fx25(&'a uafsk::Fx25Block),
     /// A frame heard but not decoded (APRS-56): its FCS failed on every slicer.
     Miss(&'a uafsk::Miss),
+    #[cfg(not(target_os = "none"))]
     Call(&'a udsc::Call<'a>),
     /// SSTV-2: a picture started (its VIS code), a line of it, or its end (whole or not).
     SstvStart(u8),
@@ -74,7 +105,7 @@ impl Decoder {
         Decoder::Afsk(Afsk::new(uafsk::fsk::Config::new(RATE_HZ)))
     }
 
-
+    #[cfg(not(target_os = "none"))]
     pub fn dsc() -> Self {
         Decoder::Dsc(Dsc::new(uafsk::fsk::Config::new(RATE_HZ)))
     }
@@ -108,6 +139,7 @@ impl Decoder {
             (Claim::Acars, _) => set_acars(self),
             (Claim::None, DecoderKind::Off) => {}
             (Claim::None, DecoderKind::Afsk) => set_afsk(self),
+            #[cfg(not(target_os = "none"))]
             (Claim::None, DecoderKind::Dsc) => set_dsc(self),
             (Claim::None, DecoderKind::Cw) => set_cw(self),
         }
@@ -144,6 +176,7 @@ impl Decoder {
         match self {
             Decoder::Off => {}
             Decoder::Afsk(d) => push_afsk(d, block, &mut found),
+            #[cfg(not(target_os = "none"))]
             Decoder::Dsc(d) => push_dsc(d, block, &mut found),
             Decoder::Sstv(d) => push_sstv(d, block, &mut found),
             Decoder::Acars(d) => push_acars(d, block, &mut found),
@@ -154,27 +187,38 @@ impl Decoder {
 
 #[inline(never)]
 fn set_sstv(d: &mut Decoder) {
-    *d = Decoder::sstv();
+    put::<usstv::Decoder>(d, 3, |s| {
+        usstv::Decoder::init(s, RATE_HZ);
+    });
 }
 
 #[inline(never)]
 fn set_acars(d: &mut Decoder) {
-    *d = Decoder::Acars(crate::acarsrx::Demod::new(RATE_HZ));
+    put::<crate::acarsrx::Demod>(d, 4, |s| {
+        s.write(crate::acarsrx::Demod::new(RATE_HZ));
+    });
 }
 
 #[inline(never)]
 fn set_afsk(d: &mut Decoder) {
-    *d = Decoder::afsk();
+    put::<Afsk>(d, 1, |s| {
+        Afsk::init(s, uafsk::fsk::Config::new(RATE_HZ));
+    });
 }
 
+#[cfg(not(target_os = "none"))]
 #[inline(never)]
 fn set_dsc(d: &mut Decoder) {
-    *d = Decoder::dsc();
+    put::<Dsc>(d, 2, |s| {
+        s.write(Dsc::new(uafsk::fsk::Config::new(RATE_HZ)));
+    });
 }
 
 #[inline(never)]
 fn set_cw(d: &mut Decoder) {
-    *d = Decoder::Cw(udsp::cw::Decoder::new(RATE_HZ));
+    put::<udsp::cw::Decoder>(d, 5, |s| {
+        s.write(udsp::cw::Decoder::new(RATE_HZ));
+    });
 }
 
 #[inline(never)]
@@ -196,6 +240,7 @@ fn push_afsk<F: FnMut(Found)>(d: &mut Afsk, block: &[i16], found: &mut F) {
     }
 }
 
+#[cfg(not(target_os = "none"))]
 #[inline(never)]
 fn push_dsc<F: FnMut(Found)>(d: &mut Dsc, block: &[i16], found: &mut F) {
     block.iter().for_each(|&x| d.push(x, |c| found(Found::Call(c))));
@@ -299,6 +344,30 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SAFE-8.3: `set` writes each decoder straight into the slot (`put`): every kind lands as its own variant, from
+    /// any other, and runs (a block of silence through it, then a whole SSTV picture's worth of state dropped).
+    #[test]
+    fn set_puts_each_kind_in_place() {
+        use crate::msg::DecoderKind as K;
+        type Is = fn(&Decoder) -> bool;
+        let want: [(Claim, K, Is); 6] = [
+            (Claim::Sstv, K::Off, |d| matches!(d, Decoder::Sstv(_))),
+            (Claim::Acars, K::Afsk, |d| matches!(d, Decoder::Acars(_))),
+            (Claim::None, K::Afsk, |d| matches!(d, Decoder::Afsk(_))),
+            (Claim::None, K::Dsc, |d| matches!(d, Decoder::Dsc(_))),
+            (Claim::None, K::Cw, |d| matches!(d, Decoder::Cw(_))),
+            (Claim::None, K::Off, |d| matches!(d, Decoder::Off)),
+        ];
+        extern crate std;
+        let mut d = std::boxed::Box::new(Decoder::Off);
+        for (claim, kind, is) in want.iter().chain(want.iter().rev()) {
+            d.set(*claim, *kind);
+            assert!(is(&d), "{claim:?} {kind:?}");
+            assert_eq!(d.claim(), *claim);
+            d.push(&[0i16; 240], |_| {});
+        }
+    }
 
     /// DEC-25.4, DEC-18: the slot is APRS's when it wants it, CW's only when it doesn't and a slot is heard; and
     /// the CW decoder in the slot reads a generated ID's characters.

@@ -30,11 +30,18 @@ flash wait (`thread_pause`) polls the tasks from inside. So it also fails when:
 --nested adds the interrupt levels up (the review of Nov 29, 2026): every NVIC level preempts the ones below it
 at any depth, all on the one stack, so the worst case is the UI task's deepest path plus each level's (Radio 7,
 DSP 6 with a decoder being set up, input and the audio DMA 5, the time driver 4, the UARTs 3), an exception
-frame per level, against the room less a margin; it fails when the sum is over. Not yet part of the image build:
-the sum is over today, and the paths need cutting first.
+frame per level, against the room less a margin; it fails when the sum is over. Part of every image's build
+(`tools/mkbtf.sh`, decision 591) since Dec 21, 2026, when the paths were cut to fit (tx-bench was 11.6 KB over).
 """
 import os, re, subprocess, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import slowcheck  # noqa: E402
+
+# The screens' code, picked from a table of addresses by the screen that is up (ferrite_app::screens::Screen): (the
+# picker, what its table holds), as names. The walk follows these as if the picker called each directly: the UI task's
+# deepest path is a screen's drawing.
+PICKS = [("6Screen6render", "11view_render"), ("6Screen3key", "8view_key"), ("6Screen4knob", "9view_knob")]
 ELF = "target/thumbv7em-none-eabihf/release/ferrite"
 # The DSP task's interrupt preempts the UI task at any depth (ferrite#73): its share is kept small.
 DSP_STEADY_MAX = 6 * 1024
@@ -77,9 +84,14 @@ STORE_MARGIN = 64 + 1024
 # Drawing paths that never run inside one another: a band's or a recording's drawing is offscreen or recorded, so
 # `region` never sends bands from inside one (canvas.rs: `region`, `Band::offscreen`, `Rec::rec`); `fresh`'s
 # recording replays into `band_rec` only after its drawing. Without these the UI's sum counts three 3.75 KB
-# buffers on one path that holds at most two.
+# buffers on one path that holds at most two. The link's screen readback (`App::render_texts`, LINK-19.5) draws
+# into `uistate::Listener`, which is offscreen, so no band or recording ever runs under it (SAFE-8.3: it was the
+# UI task's deepest path, a band buffer under the link's session, Dec 21, 2026).
 BANDS = ("6canvas8band_out", "6canvas9band_over", "6canvas8band_rec", "6canvas5fresh")
-NOT_UNDER = {"6canvas5fresh": BANDS[:2], **{b: BANDS for b in BANDS[:3]}}
+NOT_UNDER = {"6canvas5fresh": BANDS[:2], **{b: BANDS for b in BANDS[:3]}, "3App12render_texts": BANDS,
+             # The DSP task's one `found` closure is compiled into each decoder's push with all its arms, but SSTV's
+             # sink (decoders.rs `SstvOut`) only reports SSTV's events: APRS's handlers never run under its push.
+             "9push_sstv": ("11frame_found", "10fx25_found", "10miss_found")}
 
 HDR = re.compile(r"^([0-9a-f]+) <(.+)>:$")
 
@@ -101,6 +113,7 @@ def regs(args):
 
 def functions(elf):
     out = subprocess.run(["arm-none-eabi-objdump", "-d", "--no-show-raw-insn", elf], capture_output=True, text=True, check=True).stdout
+    out = slowcheck.outlined_by_addr(out)
     funcs, cur = {}, None
     for line in out.splitlines():
         m = HDR.match(line)
@@ -125,6 +138,13 @@ def functions(elf):
                 cur["calls"].add(int(m2.group(1), 16))
     for f in funcs.values():
         f["calls"] = {t for t in f["calls"] if t in funcs and t != f["addr"]}
+    for picker, picked in PICKS:
+        to = {a for a, f in funcs.items() if picked in f["name"]}
+        by = [f for f in funcs.values() if picker in f["name"]]
+        if to and not by:
+            sys.exit(f"stackcheck: {picked}'s functions are here but {picker} isn't: the deepest paths would miss them")
+        for f in by:
+            f["calls"] |= to
     return funcs
 
 
@@ -322,9 +342,9 @@ def main():
                 h = handler(funcs, suffix)
                 if h is None:
                     continue
-                d = deepest(funcs, h)
+                d = deepest(funcs, h, not_under=NOT_UNDER)
                 if task:
-                    t = deepest(funcs, root[task])
+                    t = deepest(funcs, root[task], not_under=NOT_UNDER)
                     d = (d[0] + t[0], d[1] + t[1])
                 best = max(best, d, key=lambda x: x[0])
             if best[0]:
@@ -335,7 +355,7 @@ def main():
         room = top - end - NESTED_MARGIN
         print(f"  {'exception frames':34s} {frames:6d} B ({levels} x {EXC_FRAME})")
         print(f"  {'sum':34s} {total + frames:6d} B of {room} B (room {top - end} less a margin of {NESTED_MARGIN}): {room - total - frames:+d} B")
-        calm = total - deepest(funcs, root["dsp"])[0] + steady[0]
+        calm = total - deepest(funcs, root["dsp"], not_under=NOT_UNDER)[0] + steady[0]
         print(f"  {'sum, no decoder being set up':34s} {calm + frames:6d} B: {room - calm - frames:+d} B")
         if total + frames > room:
             fail.append(f"the nested worst case is {total + frames} B, over the {room} B the stack has")

@@ -4,7 +4,7 @@
 //! from then on channel 2 stays on, at 0 between key-ups, as stock's (TX-26.1).
 use super::gpio::{pin, Mode, GPIOA};
 use super::regs::*;
-use super::{modify, wr};
+use super::wr;
 
 /// The PA drive to `v` (0-255 = 0 V to Vref). Channel 1 (the audio tone) is left as it is. Dry TX on (TX-48,
 /// [`crate::chan::DRY_TX`]) holds it at 0 whatever `v` is: the one choke point, as no other code writes DHR8R2 or
@@ -16,9 +16,9 @@ pub fn set(v: u8) {
         return zero();
     }
     super::modify_shared(CRM_APB1EN, 0, CRM_APB1_DAC);
-    modify(CRM_APB1RST, CRM_APB1_DAC, 0);
+    super::modify_shared(CRM_APB1RST, CRM_APB1_DAC, 0);
     wr(DAC_DHR8R2, v as u32);
-    modify(DAC_CTRL, 0, DAC_CTRL_EN2);
+    super::modify_shared(DAC_CTRL, 0, DAC_CTRL_EN2);
     pin(GPIOA, 5).config(Mode::Analog);
 }
 

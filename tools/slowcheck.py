@@ -43,7 +43,7 @@ SLOW_CALLS = {
 SLOW_TABLES = [
     (r"si4732::Si4732<", None, "SI4732 command bytes: sent over the bit-banged I2C bus, far slower than the flash"),
     (r"ferrite_core::tonegen::", None, "beep gains and tone sequences: read once per setting or once per tone step"),
-    (r">::end_tone(_heard)?\b", None, "the end tone's step list: once per unkey (on air, then heard on the radio, TONE-8.1)"),
+    (r">::(end_tone(_heard)?|cw_id)\b", None, "the end tone's step list, and the CW ID's steps (a vtable): once per unkey (on air, then heard on the radio, TONE-8.1)"),
     (r"ferrite_core::txplan::", None, "the transmit plan's band tables: once per key-up"),
     (r"uafsk::fsk::Fsk<.*>::new\b", None, "the AFSK demodulator's set-up: once when a decoder starts"),
     (r"upocsag::demod::Receiver.*>::(new|batch)\b", None, "POCSAG set-up, and the baud of a batch: once per batch"),
@@ -68,6 +68,12 @@ NUMBER_TABLES = re.compile(r"^(udsp::trig::(SIN|COS)|ferrite_core::stuck::NAMES|
 
 # The tasks run by the interrupt executors (main.rs).
 IRQ_TASKS = re.compile(r"TaskStorage.*7ferrite5tasks(5radio|3dsp|5input)11___task_task.*4poll")
+
+def outlined_by_addr(dis):
+    """The machine outliner numbers its fragments per codegen unit, so one image has several OUTLINED_FUNCTION_344:
+    each gets its address in its name, or a call to one counts as a call to all of them (Dec 22, 2026)."""
+    return re.sub(r"\b0*([0-9a-f]+) <(OUTLINED_FUNCTION_\d+)>", r"\1 <\2@\1>", dis)
+
 
 def run(*a):
     return subprocess.run(a, capture_output=True, text=True, check=True).stdout
@@ -101,6 +107,7 @@ def main(elf, verbose):
 
     code = [".text", ".slow_text"] + [s for s in (".fast_gap1", ".fast_gap2", ".fast_ui") if s in sec]
     dis = run("arm-none-eabi-objdump", "-d", "--no-show-raw-insn", *[x for s in code for x in ("-j", s)], elf)
+    dis = outlined_by_addr(dis)
     start, edges, lits, cur = {}, collections.defaultdict(set), collections.defaultdict(set), None
     pool, pc_loads = {}, []
     # A tbb/tbh's table follows it as data (objdump shows its offset bytes as .word): never pointers. Its bytes once

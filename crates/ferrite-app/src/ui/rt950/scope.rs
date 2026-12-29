@@ -44,7 +44,8 @@ pub(super) fn render(this: Scope, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
         let fq = w::freq3(centre);
         let fw = text4_width(fq.as_bytes(), &UI_12B);
         w::field(lcd, 108, 120 - fw, 21, 39, 34, band_name(centre).as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });
-        w::field(lcd, 232 - fw, fw, 21, 39, 34, fq.as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Left) });
+        // (the gap before it too: a frequency a digit shorter left the longer one's first there)
+        w::field(lcd, 228 - fw, fw + 4, 21, 39, 34, fq.as_bytes(), const { &w::st(&UI_12B, TEXT, BG, Align::Right) });
         lcd.fill(0, 40, 240, 1, LINE);
         let lo = w::freq3(bar_freq(centre, step, n, 0));
         let hi = w::freq3(bar_freq(centre, step, n, n as i32 - 1));
@@ -82,7 +83,8 @@ pub(super) fn render(this: Scope, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
         }
         let x0 = g as i32 * 40;
         // The group drawn off-screen and sent once (DISP-25): blanking it before the bars flickered on the radio.
-        ferrite_ui::canvas::banded(lcd, x0, TOP - 8, 40, gh + 8, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, x0, TOP - 8, 40, gh + 8, BG, move |lcd| {
+            let _graph = w::overlap_ok(); // the centre line behind the bars, the squelch line over them
             for (k, &v) in r.iter().enumerate() {
                 let i = a + k;
                 let bx = x0 + k as i32 * bw;
@@ -161,7 +163,7 @@ pub(super) fn render(this: Scope, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
     if app.dirty(11, Mix::new().h(&label).h(&f).h(&st.as_bytes()).get()) {
         // The box whole in bands, with the line under the marker (DISP-25).
         let y = BOX_Y;
-        ferrite_ui::canvas::banded(lcd, 6, y, 228, 44, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 6, y, 228, 44, BG, move |lcd| {
             lcd.fill_r(6, y, 228, 44, 3, SURFACE);
             lcd.frame_r(6, y, 228, 44, 3, lab_c);
             lcd.text4_rows(15, y + 20, label, &UI_12, lab_c, SURFACE, y + 4, y + 24);

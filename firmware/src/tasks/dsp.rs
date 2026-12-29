@@ -17,8 +17,7 @@
 
 use crate::chan::DSP;
 use crate::hal::{adc, audio, clock};
-use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
 use embassy_futures::select::{select, select4, Either, Either4};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex as M;
 use embassy_sync::channel::Channel;
@@ -28,16 +27,10 @@ use ferrite_core::audio::{afsk_tx_at, burst_bits, to_dac, uafsk, Decim, TxBits, 
 use ferrite_core::decoders::{Claim, Decoder, Found, Page};
 use ferrite_core::msg::{DecoderKind, DspCmd};
 
-/// An AX.25 frame without its FCS, as the demodulator gives it and the modulator takes it.
+/// An AX.25 frame without its FCS, as the demodulator gives it.
 #[derive(Clone, Copy)]
 pub struct Frame {
     pub len: u16,
-    /// Transmit: the flags ahead of it, in 10 ms (KISS's TX delay; 30 = 300 ms, KISS-2's default).
-    pub txdelay_10ms: u8,
-    /// Transmit: FX.25 check bytes (16, 32, 64), or 0 for plain AX.25 (APRS-45).
-    pub fx25: u8,
-    /// Transmit: the AFSK level (APRS-49: 0 Low, 1 Mid, 2 High).
-    pub level: u8,
     pub b: [u8; FRAME_MAX],
 }
 
@@ -49,7 +42,6 @@ impl Frame {
 
 /// KISS-14 (decision 516): what one key-up sends: one frame (ours, or a KISS client's), or a KISS client's frames
 /// back to back, each after its 2-byte length (`ferrite_core::audio::burst_push`), [`BURST_MAX`] bytes at most.
-#[derive(Clone, Copy)]
 pub struct Burst {
     pub len: u16,
     /// The flags ahead of it, in 10 ms (the TX delay: KISS's, or 0 5 9 3's).
@@ -69,12 +61,62 @@ pub enum Heard {
     /// APRS-56: a packet heard but not decoded (bad FCS on every slicer) and the audio's peak (0-32767) then, for
     /// the decode log.
     Miss(uafsk::Miss, u16),
+    /// ACARS-11: an ACARS frame's bytes after SOH, up to its CRC. The decoders take turns in one slot, and so here.
+    Acars(Frame),
 }
 
-/// Frames heard, to the UI task's APRS task: two deep (a second waits while the first is read; 672 B).
+const _: () = assert!(ferrite_core::acarsrx::FRAME_MAX <= FRAME_MAX);
+/// Frames heard, APRS and ACARS, to the UI task's APRS task: two deep (a second waits while the first is read; 672 B).
 pub static APRS_RX: Channel<M, Heard, 2> = Channel::new();
-/// A frame to send on the transmission the UI task just keyed, and its "sent" (true) or "not sent" (false).
-pub static AFSK_TX: Signal<M, Burst> = Signal::new();
+/// The burst to send on the transmission the UI task just keyed: written where it is played from, so neither task's
+/// stack or future holds one (606 B each). The UI task's while `full` is false, this task's from there to the end
+/// of the burst.
+pub struct BurstSlot {
+    b: core::cell::UnsafeCell<Burst>,
+    full: AtomicBool,
+    go: Signal<M, ()>,
+}
+
+// SAFETY: `b` is only reached through `write` (the UI task's, while `full` is false) and `burst` (this task's, while it
+// is true); each side gives it up with a release store of `full` that the other's acquire load sees.
+unsafe impl Sync for BurstSlot {}
+
+impl BurstSlot {
+    const fn new() -> Self {
+        BurstSlot { b: core::cell::UnsafeCell::new(Burst { len: 0, txdelay_10ms: 0, fx25: 0, level: 0, b: [0; BURST_MAX] }), full: AtomicBool::new(false), go: Signal::new() }
+    }
+
+    /// The last burst is out: the next can be written.
+    pub fn free(&self) -> bool {
+        !self.full.load(Acquire)
+    }
+
+    /// The next burst written by `f`, to go with [`BurstSlot::send`]; None while the last is still playing. The UI
+    /// task's alone.
+    pub fn write<R>(&self, f: impl FnOnce(&mut Burst) -> R) -> Option<R> {
+        // SAFETY: `full` is false, so this task's half isn't reading it, and the UI task (the only caller) is one task.
+        self.free().then(|| f(unsafe { &mut *self.b.get() }))
+    }
+
+    /// The burst written, to play now.
+    pub fn send(&self) {
+        self.full.store(true, Release);
+        self.go.signal(());
+    }
+
+    /// The burst handed over (after `go`), None if there is none.
+    fn burst(&self) -> Option<&Burst> {
+        // SAFETY: `full` is true, so `write` doesn't touch it until `done`, which this task calls after its last use.
+        (!self.free()).then(|| unsafe { &*self.b.get() })
+    }
+
+    fn done(&self) {
+        self.full.store(false, Release);
+    }
+}
+
+/// A burst to send on the transmission the UI task just keyed, and its "sent" (true) or "not sent" (false).
+pub static AFSK_TX: BurstSlot = BurstSlot::new();
 pub static AFSK_DONE: Signal<M, bool> = Signal::new();
 /// TERM-33, TERM-34: the transmit test's generator to play now (Some, from the key-up; another Some takes over
 /// seamlessly) or to stop (None, at the release), and the equaliser its samples go through (TERM-33.16).
@@ -82,10 +124,8 @@ pub static AFSK_DONE: Signal<M, bool> = Signal::new();
 pub static TXTEST: Signal<M, Option<(ferrite_core::txtest::Gen, ferrite_core::txeq::Eq)>> = Signal::new();
 /// One capture half, ms (the blocks [`audio::ADC_HALF`] marks: 8 ms, decision 358).
 const HALF_MS: u32 = BLOCK_IN as u32 * 1_000 / ferrite_core::audio::ADC_HZ;
-/// SSTV-2: received rows for the UI task, a ring of four (it takes each within a few ms; rows come 75 ms apart at
-/// the soonest), and the events naming them (`ferrite_core::sstv::Event`).
-pub static SSTV_ROWS: embassy_sync::blocking_mutex::Mutex<M, RefCell<[[u16; ferrite_core::sstv::WIDTH]; 4]>> =
-    embassy_sync::blocking_mutex::Mutex::new(RefCell::new([[0; ferrite_core::sstv::WIDTH]; 4]));
+/// SSTV-2: received rows for the UI task are in `ferrite_core::sstv::ROW_RING`, each held until the store has written
+/// it (they come 75 ms apart at the soonest); the events name them (`ferrite_core::sstv::Event`).
 pub static SSTV_EV: Channel<M, ferrite_core::sstv::Event, 8> = Channel::new();
 /// SSTV-5: a picture to send on the transmission the UI task just keyed; stop it (SSTV-5.4); its end (true: all of
 /// it); and the frame being sent.
@@ -93,15 +133,6 @@ pub static SSTV_TX: Signal<M, ferrite_core::sstv::Send> = Signal::new();
 pub static SSTV_STOP: AtomicBool = AtomicBool::new(false);
 pub static SSTV_DONE: Signal<M, bool> = Signal::new();
 pub static SSTV_FRAME: AtomicU32 = AtomicU32::new(0);
-/// ACARS-11: a frame's bytes after SOH (up to its CRC) and how many.
-#[derive(Clone, Copy)]
-pub struct AcarsFrame {
-    pub len: u8,
-    pub b: [u8; ferrite_core::acarsrx::FRAME_MAX],
-}
-
-/// ACARS-11: frames heard, to the UI task: two deep (476 B; bursts come a few seconds apart at the most).
-pub static ACARS_RX: Channel<M, AcarsFrame, 2> = Channel::new();
 /// Pages heard, to the UI task (DEC-7): two deep, 144 B.
 pub static PAGES: Channel<M, Page, 2> = Channel::new();
 /// DEC-25: the CW decoder's characters, to the Radio task, which puts them on the slot it named ([`DspCmd::Cw`]).
@@ -132,6 +163,8 @@ const KEEPALIVE_BLOCKS: u8 = (ferrite_core::rxaudio::RATE_HZ as usize / ferrite_
 /// output ring (its transmit interrupt sends them), never waiting for the UI task, whose redraws took longer than
 /// the old six-block hand-off held. A block waits here only while the ring is full or a thread-mode writer is
 /// mid-frame ([`crate::chan::TERM_OUT_LOCK`]).
+/// Zero bytes are its starting state (an empty queue, sequence 0): [`Stream::set_listen`] makes it by zeroing it
+/// where it lives (SAFE-8.3), so every field stays an integer.
 struct AudioOut {
     q: [(ferrite_core::rxaudio::Block, u16); AUDIO_QUEUE],
     head: u8,
@@ -141,10 +174,6 @@ struct AudioOut {
 }
 
 impl AudioOut {
-    fn new() -> Self {
-        AudioOut { q: [([0; ferrite_core::rxaudio::BLOCK], 0); AUDIO_QUEUE], head: 0, n: 0, seq: 0, quiet: 0 }
-    }
-
     /// One whole frame into `TERM_OUT`, or nothing (`false`).
     fn put(&mut self, src: u16, blk: Option<&ferrite_core::rxaudio::Block>) -> bool {
         let (slot, flags) = ferrite_core::rxaudio::unpack_source(src);
@@ -275,29 +304,65 @@ impl RawOut {
 /// queue sit where the listening stream's do. Boxing a variant isn't an option here: the room is the task's static
 /// future, held whichever runs.
 #[allow(clippy::large_enum_variant)]
+/// `repr(u8)` (SAFE-8.3, as `ferrite_core::decoders::Decoder`): each variant is laid out as a `repr(C)` struct of the
+/// tag and its fields, so [`Stream::set_listen`] can write the listener where it lives.
+#[repr(u8)]
 enum Stream {
-    Off,
-    Listen { pack: ferrite_core::rxaudio::Packer, sender: AudioOut, agc: ferrite_core::rxlevel::Agc },
+    Off = 0,
+    #[allow(dead_code)] // never built by value: `set_listen` writes it in place
+    Listen { pack: ferrite_core::rxaudio::Packer, sender: AudioOut, agc: ferrite_core::rxlevel::Agc } = 1,
     #[cfg(feature = "bench")]
-    Raw(RawOut),
+    Raw(RawOut) = 2,
+}
+
+/// [`Stream::Listen`] as the language lays it out under `repr(u8)`: the tag, then its fields in order.
+#[repr(C)]
+struct ListenSlot {
+    tag: u8,
+    pack: ferrite_core::rxaudio::Packer,
+    sender: core::mem::MaybeUninit<AudioOut>,
+    agc: ferrite_core::rxlevel::Agc,
 }
 
 impl Stream {
     /// Changed in place, in a frame of its own (ferrite#73, as `Decoder::set`): built by value in the task's poll,
     /// the stream's queue (about 1.6 KB) sat in that frame on every block of audio.
+    /// SAFE-8.3: and each kind in its own frame, as large as that stream alone (one frame for both held the
+    /// listener's and the bench's raw stream together, 3.6 KB in tx-bench, Dec 21, 2026).
     #[inline(never)]
     fn set(&mut self, mode: u8) {
         *self = Stream::Off;
-        *self = Stream::new(mode);
+        match mode {
+            0 => {}
+            #[cfg(feature = "bench")]
+            m if ferrite_core::rawaudio::rate(m).is_some() => self.set_raw(m),
+            _ => self.set_listen(),
+        }
     }
 
-    fn new(mode: u8) -> Self {
-        match mode {
-            0 => Stream::Off,
-            #[cfg(feature = "bench")]
-            m if ferrite_core::rawaudio::rate(m).is_some() => Stream::Raw(RawOut::new(m)),
-            _ => Stream::Listen { pack: ferrite_core::rxaudio::Packer::new(), sender: AudioOut::new(), agc: ferrite_core::rxlevel::Agc::new() },
+    /// SAFE-8.3: the listener written in place, its queue (1.6 KB) zeroed where it lives: built by value, it was put
+    /// together on the stack and copied over (3.1 KB of frame on the DSP task's deepest path, Dec 21, 2026).
+    #[inline(never)]
+    fn set_listen(&mut self) {
+        use core::ptr::addr_of_mut;
+        *self = Stream::Off; // Off is the tag alone: nothing to drop until the tag below
+        let p = (self as *mut Stream).cast::<ListenSlot>();
+        // SAFETY: under `repr(u8)` the variant `Listen { pack, sender, agc } = 1` is laid out as `ListenSlot` (the
+        // Reference, "Primitive representation of enums with fields"), `MaybeUninit<AudioOut>` as `AudioOut`; every
+        // field is written before the tag makes the slot that variant; `AudioOut` is integers alone, so zero bytes
+        // are a valid one, its starting state.
+        unsafe {
+            addr_of_mut!((*p).pack).write(ferrite_core::rxaudio::Packer::new());
+            addr_of_mut!((*p).sender).cast::<u8>().write_bytes(0, core::mem::size_of::<AudioOut>());
+            addr_of_mut!((*p).agc).write(ferrite_core::rxlevel::Agc::new());
+            addr_of_mut!((*p).tag).write(1);
         }
+    }
+
+    #[cfg(feature = "bench")]
+    #[inline(never)]
+    fn set_raw(&mut self, m: u8) {
+        *self = Stream::Raw(RawOut::new(m));
     }
 }
 
@@ -385,12 +450,11 @@ pub static FIRST_DATA_MS: AtomicU32 = AtomicU32::new(0);
 #[inline(never)]
 fn feed(slot: &mut Decoder, x: &[i16], level: u16, heard: &mut bool, since_cap: &mut Option<u32>) {
     slot.push(x, |f| match f {
-        Found::Frame(b) => frame_found(b),
+        Found::Frame(b) => frame_found(b, false),
         Found::Fx25(b) => fx25_found(b),
         Found::Miss(m) => miss_found(m, level),
-        Found::Call(_) => {} // DSC: roadmap 6c
         Found::SstvStart(_) | Found::SstvLine(..) | Found::SstvEnd(_) => sstv_found(f),
-        Found::Acars(b) => acars_found(b),
+        Found::Acars(b) => frame_found(b, true),
         Found::Cw(c) => cw_found(c),
     });
     let at = since_cap.map(|s| s * 1_000 / ferrite_core::decoders::RATE_HZ);
@@ -417,11 +481,15 @@ fn cw_found(c: u8) {
 /// frames' copies for the queues (a frame, a block, ACARS's) all sat in `feed`'s frame on every block of audio, on
 /// the stack the DSP task's interrupt adds to whatever it preempts.
 #[inline(never)]
-fn frame_found(b: &[u8]) {
+fn frame_found(b: &[u8], acars: bool) {
     FRAMES.fetch_add(1, Relaxed);
-    let mut fr = Frame { len: b.len().min(FRAME_MAX) as u16, txdelay_10ms: 0, fx25: 0, level: 1, b: [0; FRAME_MAX] };
-    fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
-    if APRS_RX.try_send(Heard::Frame(fr)).is_err() {
+    let empty = Frame { len: 0, b: [0; FRAME_MAX] };
+    let mut h = if acars { Heard::Acars(empty) } else { Heard::Frame(empty) };
+    if let Heard::Acars(fr) | Heard::Frame(fr) = &mut h {
+        fr.len = b.len().min(FRAME_MAX) as u16;
+        fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
+    }
+    if APRS_RX.try_send(h).is_err() {
         DROPPED.fetch_add(1, Relaxed);
     }
 }
@@ -441,33 +509,27 @@ fn miss_found(m: &uafsk::Miss, level: u16) {
     let _ = APRS_RX.try_send(Heard::Miss(*m, level)); // only for the log: a full queue skips it
 }
 
-#[inline(never)]
-fn acars_found(b: &[u8]) {
-    FRAMES.fetch_add(1, Relaxed);
-    let mut fr = AcarsFrame { len: b.len().min(ferrite_core::acarsrx::FRAME_MAX) as u8, b: [0; ferrite_core::acarsrx::FRAME_MAX] };
-    fr.b[..fr.len as usize].copy_from_slice(&b[..fr.len as usize]);
-    if ACARS_RX.try_send(fr).is_err() {
-        DROPPED.fetch_add(1, Relaxed);
-    }
-}
-
 /// SSTV-2: the decoder's news to the UI task; a row into the ring first. A full queue drops it (the picture keeps
 /// a gap).
 #[inline(never)]
 fn sstv_found(f: Found) {
     use ferrite_core::sstv::Event;
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     let ev = match f {
         Found::SstvStart(vis) => Event::Start(vis),
         Found::SstvEnd(whole) => Event::End(whole),
-        Found::SstvLine(y, px) => {
-            let i = NEXT.fetch_add(1, Relaxed) % 4;
-            SSTV_ROWS.lock(|r| r.borrow_mut()[i as usize] = *px);
-            Event::Line(y, i as u8)
-        }
+        Found::SstvLine(y, px) => match ferrite_core::sstv::ROW_RING.put(px) {
+            Some(i) => Event::Line(y, i),
+            None => {
+                DROPPED.fetch_add(1, Relaxed); // every place still waiting for its write
+                return;
+            }
+        },
         _ => return,
     };
     if SSTV_EV.try_send(ev).is_err() {
+        if let Event::Line(_, i) = ev {
+            ferrite_core::sstv::ROW_RING.free(i);
+        }
         DROPPED.fetch_add(1, Relaxed);
     }
 }
@@ -522,7 +584,7 @@ pub async fn task() {
                 Either::Second(()) => None,
             }
         };
-        match select4(DSP.receive(), half, select(AFSK_TX.wait(), SSTV_TX.wait()), test).await {
+        match select4(DSP.receive(), half, select(AFSK_TX.go.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
             Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
                 match cmd {
@@ -602,7 +664,6 @@ pub async fn task() {
                 }
                 capturing = want; #[cfg(feature = "usb-audio")] if crate::tasks::link::head_tx_on() { head_tx(capturing, &mut dec, listen).await } // LINK-13.2: the RM-08's remote head
             }
-            Either4::First(DspCmd::Beep { .. }) => {} // beeps are the BK4829's (SND-11)
             Either4::Second(None) => {
                 // APRS-56.7: running with no samples: started again from scratch, and counted
                 audio::capture_stop();
@@ -726,11 +787,14 @@ pub async fn task() {
                 SSTV_DONE.signal(whole);
                 crate::chan::TERM_WAKE.signal(());
             }
-            Either4::Third(Either::First(frame)) => {
+            Either4::Third(Either::First(())) => {
                 if capturing {
                     audio::capture_stop();
                 }
-                OwnFrame(play(&frame)).await; // ferrite#471: the burst's encoding off this frame
+                if let Some(b) = AFSK_TX.burst() {
+                    OwnFrame(play(b)).await; // ferrite#471: the burst's encoding off this frame
+                }
+                AFSK_TX.done();
                 // PWR-26.9.1: a digipeater's copy comes back before the squelch's open reaches here (Alex, Nov 4,
                 // clear: the speaker broke squelch on the echo, nothing framed): capture now, whatever the squelch.
                 if running == DecoderKind::Afsk {
@@ -811,8 +875,10 @@ struct FlashPic {
     /// (Robot 36's 240 from the middle of 256).
     lines: u16,
     skip: u16,
-    rows: [[u8; ferrite_core::sstv::ROW_LEN]; 4],
+    /// The rows kept in `ferrite_core::sstv::ROW_RING` while the picture goes out (nothing is received then).
     tag: [u16; 4],
+    /// The test card's row going out, and its number.
+    card: (u16, ferrite_core::sstv::CardRow),
 }
 
 impl FlashPic {
@@ -825,7 +891,7 @@ impl FlashPic {
         }
         // SSTV-5.3: the picture's own middle (a 256-line one sent in Robot 36 loses 8 at each end; a 240-line one none).
         let skip = lines.saturating_sub(mode.lines) / 2;
-        FlashPic { src: s.src, call: s.call, lines, skip, rows: [[0x80; ferrite_core::sstv::ROW_LEN]; 4], tag: [u16::MAX; 4] }
+        FlashPic { src: s.src, call: s.call, lines, skip, tag: [u16::MAX; 4], card: (0, ferrite_core::sstv::CardRow::new(0, &s.call)) }
     }
 
     fn row_of(&self, y: usize) -> u16 {
@@ -853,7 +919,8 @@ impl FlashPic {
                 continue;
             }
             let Some(k) = (0..4).find(|&k| !want.clone().any(|w| self.row_of(w as usize) == self.tag[k])) else { return };
-            if crate::store::part_read(ferrite_core::sstv::row_addr(self.src, r), &mut self.rows[k]) {
+            self.tag[k] = u16::MAX;
+            if ferrite_core::sstv::ROW_RING.sending(k, |b| crate::store::part_read(ferrite_core::sstv::row_addr(self.src, r), b)) {
                 self.tag[k] = r;
             }
         }
@@ -863,21 +930,26 @@ impl FlashPic {
 impl usstv::Picture for FlashPic {
     fn rgb(&mut self, x: usize, y: usize) -> (u8, u8, u8) {
         if self.src == ferrite_core::sstv::TEST_CARD {
-            return ferrite_core::sstv::test_card(x, self.row_of(y) as usize, &self.call);
+            let r = self.row_of(y);
+            if self.card.0 != r {
+                self.card = (r, ferrite_core::sstv::CardRow::new(r as usize, &self.call));
+            }
+            return self.card.1.px(x);
         }
         let r = self.row_of(y);
         match self.tag.iter().position(|&t| t == r) {
-            Some(k) => usstv::color::from565(u16::from_le_bytes([self.rows[k][2 * x], self.rows[k][2 * x + 1]])),
+            Some(k) => usstv::color::from565(ferrite_core::sstv::ROW_RING.px(k, x)),
             None => (128, 128, 128), // not read in time: grey
         }
     }
 }
 
-/// SSTV-5: a picture out of DAC1, VIS first, until it ends or [`SSTV_STOP`]; true when all of it went.
+/// SSTV-5: a picture out of DAC1: a quiet carrier first while the chip's audio comes up (SSTV-5.7), then the VIS and
+/// the picture, until it ends or [`SSTV_STOP`]; true when all of it went.
 async fn play_sstv(s: ferrite_core::sstv::Send) -> bool {
     let Some(mode) = usstv::Mode::by_vis(s.vis) else { return false };
     let mut pic = FlashPic::new(&s, mode);
-    let mut e = usstv::Encoder::new(mode, ferrite_core::audio::DAC_HZ, s.amp);
+    let mut e = usstv::Encoder::new(mode, ferrite_core::audio::DAC_HZ, s.amp).hold(usstv::HOLD_US);
     SSTV_STOP.store(false, Relaxed);
     SSTV_FRAME.store(0, Relaxed);
     pic.prefetch(mode, 0);

@@ -89,7 +89,7 @@ impl View for AutoReply {
     fn render(self, app: &mut App, lcd: &mut impl Panel, _: &Cx<impl ChannelStore>) {
         app.page(lcd, 0u8);
         let c = *app.aprs_cfg();
-        app.list_head(lcd, b"Answers messages to you", b"");
+        app.list_head(lcd, crate::screens::geometry::autoreply::HEAD, b"");
         let to: &[u8] = match c.reply_to_text() {
             b"" | b"*" => b"Everyone (*)",
             t => t,
@@ -109,7 +109,8 @@ impl View for AutoReply {
         } else {
             txt!("One reply per station, then none for 30 min.")
         };
-        app.help_txt(lcd, ferrite_ui::widgets::HINT_Y - 52, 48, help, b"MENU 0 5 9 9");
+        let (y, h) = crate::screens::geometry::autoreply::HELP;
+        app.help_txt(lcd, y, h, help, b"MENU 0 5 9 9");
     }
 
     fn hints(self, _: &App) -> Hints {

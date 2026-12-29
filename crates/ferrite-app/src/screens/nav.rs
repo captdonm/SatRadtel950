@@ -32,6 +32,7 @@
 //! Still placeholders: position entry (A8), location codes (A13), the DTMF dialer and memories (A14, A15).
 
 use super::advanced::{Advanced, GROUPS};
+#[cfg(not(target_os = "none"))]
 use super::coming::Coming;
 use super::quick::Quick;
 use super::status::Status;
@@ -142,6 +143,8 @@ pub enum Dest {
     AprsSent,
     /// C3b: every packet heard lately (the APRS list's Traffic, APRS-59).
     AprsTraffic,
+    /// C3c: the map (the APRS list's Map, APRS-60).
+    Map,
     /// C5: APRS messages (MENU 0 5 2).
     AprsMessages,
     /// C6: one APRS message.
@@ -228,7 +231,9 @@ impl Dest {
         if item == Item::Tones { Dest::Tones } else { Dest::Value(item) }
     }
 
-    /// Name, manual chapter and inventory ID (`docs/screens.md`).
+    /// Name, manual chapter and inventory ID (`docs/screens.md`). Inlined, so the radio, which shows only the names
+    /// ([`Self::name`]), doesn't carry the chapters and IDs.
+    #[inline(always)]
     pub fn info(self) -> (&'static str, &'static str, &'static str) {
         use Dest::*;
         match self {
@@ -278,8 +283,9 @@ impl Dest {
             AprsStation => ("APRS station", "25", "C4"),
             AprsSent => ("APRS sent", "25", "C3a"),
             AprsTraffic => ("APRS traffic", "25", "C3b"),
+            Map => ("Map", "25", "C3c"),
             AprsMessages => ("APRS messages", "25", "C5"),
-            AprsMessage => ("APRS message", "25", "C6"),
+            AprsMessage => ("APRS chat", "25", "C6"),
             Browse => ("Channel browser", "10", "C8"),
             Zones => ("Zones", "10", "C11"),
             RangePresets => ("Range presets", "14", "C12"),
@@ -312,6 +318,7 @@ impl Dest {
         }
     }
 
+    #[inline(never)]
     pub fn name(self) -> &'static str {
         self.info().0
     }
@@ -349,7 +356,7 @@ impl Dest {
 }
 
 /// Every destination once (groups and lists by one example each), for tests and the screen inventory.
-pub const ALL: [Dest; 75] = {
+pub const ALL: [Dest; 76] = {
     use Dest::*;
     [
         Entry(1), ChannelEdit, Value(Item::Squelch), Tones, Text(super::text::TextFor::Callsign), PositionEntry, SaveChannel, AddRepeater, RangePreset,
@@ -359,7 +366,7 @@ pub const ALL: [Dest; 75] = {
         Browse, Zones, RangePresets, SkipList, Waypoints, WaypointGo, GpsPosition, HfRecent, Quick,
         Advanced, Group(5), Sub(9, 1), Status, About, Calibration, KeyTest, AdvSquelch, SsbConfirm, SsbPatch,
         LinkStatus, WriteProgress, PowerOff, EmptyBattery, Mailbox,
-        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt,
+        Group(1), Sub(4, 2), Value(Item::Power), FinishUpdate, Satellites, AutoReply, Sstv, Acars, AprsTraffic, SmartBeacon, FoxHunt, Map,
     ]
 };
 
@@ -438,11 +445,37 @@ pub const MENU0: [(&[u8], Dest); 62 + 3 * cfg!(feature = "bt-audio") as usize] =
 
 /// The screen at a MENU 0 path, if the path opens one.
 pub fn menu0(path: &[u8]) -> Option<Dest> {
-    MENU0.iter().find(|(p, _)| *p == path).map(|&(_, d)| d)
+    if path.len() > 3 {
+        return None;
+    }
+    let mut key = [NO_DIGIT; 3];
+    key.iter_mut().zip(path).for_each(|(k, &d)| *k = d);
+    MENU0_PACKED.iter().find(|(p, _)| *p == key).map(|&(_, d)| d)
 }
+
+/// After a [`MENU0_PACKED`] path shorter than three digits (0 is a digit).
+const NO_DIGIT: u8 = 0xFF;
+
+/// [`MENU0`] as the radio keeps it: each path in three bytes, not a slice (half the table's flash).
+const MENU0_PACKED: [([u8; 3], Dest); MENU0.len()] = {
+    let mut t = [([NO_DIGIT; 3], Dest::Quick); MENU0.len()];
+    let mut i = 0;
+    while i < t.len() {
+        let (p, d) = MENU0[i];
+        let mut k = 0;
+        while k < p.len() {
+            t[i].0[k] = p[k]; // (a path past three digits doesn't build)
+            k += 1;
+        }
+        t[i].1 = d;
+        i += 1;
+    }
+    t
+};
 
 /// A destination's screen: built screens by their own arm, the rest as a placeholder. Adding a screen = one
 /// arm here.
+#[inline(never)]
 pub fn enter(dest: Dest, app: &mut App) -> Screen {
     use super::*;
     let a = app.active;
@@ -451,7 +484,7 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
     use super::link::{Link, LinkPage};
     match dest {
         Dest::Entry(d) => Screen::Entry(entry::Entry::new(if on_ch { entry::EntryFor::Channel } else { entry::EntryFor::Vfo }, Some(d))),
-        Dest::ChannelEdit if on_ch => Screen::ChEdit(chedit::ChEdit { cell: 0 }),
+        Dest::ChannelEdit if on_ch => Screen::ChEdit(chedit::ChEdit::slot(0)),
         Dest::ChannelEdit | Dest::SaveChannel => Screen::Save(save::Save::new(false)),
         Dest::AddRepeater => Screen::Save(save::Save::new(true)),
         Dest::Value(item) => Screen::Value(value::Value::new(item, app)),
@@ -483,8 +516,9 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::AprsStation => Screen::Aprs(super::aprs::Aprs { cur: Default::default(), station: true, call: 0 }),
         Dest::AprsSent => Screen::AprsSent(super::aprs::Sent { cur: Default::default() }),
         Dest::AprsTraffic => Screen::AprsTraffic(super::aprs::Traffic { cur: Default::default(), at: None }),
-        Dest::AprsMessages => Screen::Msgs(super::msgs::Msgs { cur: Default::default(), open: false }),
-        Dest::AprsMessage => Screen::Msgs(super::msgs::Msgs { cur: Default::default(), open: true }),
+        Dest::Map => Screen::Map(super::map::Map::new()),
+        Dest::AprsMessages => Screen::Msgs(super::msgs::Msgs::LIST),
+        Dest::AprsMessage => Screen::Msgs(super::msgs::Msgs { open: true, ..super::msgs::Msgs::LIST }),
         Dest::Compose => {
             app.text.clear(); // the keys of a predicted word (TEXT-2)
             Screen::Compose(super::msgs::Compose::new())
@@ -539,7 +573,9 @@ pub fn enter(dest: Dest, app: &mut App) -> Screen {
         Dest::Acars => super::acars::open(app),
         Dest::FoxHunt => super::fox::open(app),
         Dest::Alert => Screen::Alert(super::alert::Alert { silenced: false }),
-        // Every destination has its own screen now; a new one shows the placeholder until it is built.
+        // Every destination has its own screen now; a new one shows the placeholder until it is built (in the
+        // simulator: the radio's build stops here until the screen has its arm).
+        #[cfg(not(target_os = "none"))]
         #[allow(unreachable_patterns)]
         _ => Screen::Coming(Coming { dest }),
     }

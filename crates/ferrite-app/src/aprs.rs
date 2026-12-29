@@ -28,7 +28,8 @@ pub const APRS_SLOT: u8 = 2;
 pub const HEARD_MAX: u16 = 50; // 20 until decision 246
 
 /// The APRS settings kept with the APRS store (0 5 6 1 - 0 5 6 4, 0 5 9 1, 0 5 4, 0 5 9 5, 0 5 7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(clippy::derived_hash_with_manual_eq)] // equal means the same fields the hash takes
+#[derive(Clone, Copy, Debug, Eq, Hash)]
 pub struct AprsCfg {
     /// The frequency in 5 kHz units; 0 = the region's (APRS-15). Above 16 bits for 70 cm (APRS-15.4): the store and
     /// the link keep the low 16 bits where they always were and the top byte after the rest.
@@ -87,6 +88,21 @@ pub struct AprsCfg {
     pub sb_preset: u8,
     /// APRS-24.2: the Custom values, [`SB_N`] of them in [`SB_LIMITS`]' units and order; kept while a preset is in use.
     pub sb: [u8; SB_N],
+}
+
+/// As derived, but one body: the compiler built the comparison into each caller.
+impl PartialEq for AprsCfg {
+    #[inline(never)]
+    fn eq(&self, o: &AprsCfg) -> bool {
+        // every field by name: a new one doesn't compile until it is here
+        let AprsCfg { f5k, beacon, power, path, digi, after_voice, custom, ssid, fx25, sound, symbol, txdelay, tx_level, comment, ambiguity, mic_e, telemetry, text_every, reply, reply_to, reply_text, retries, sb_preset, sb } = self;
+        *f5k == o.f5k && *beacon == o.beacon && *power == o.power && *path == o.path
+            && *digi == o.digi && *after_voice == o.after_voice && *custom == o.custom && *ssid == o.ssid
+            && *fx25 == o.fx25 && *sound == o.sound && *symbol == o.symbol && *txdelay == o.txdelay
+            && *tx_level == o.tx_level && *comment == o.comment && *ambiguity == o.ambiguity && *mic_e == o.mic_e
+            && *telemetry == o.telemetry && *text_every == o.text_every && *reply == o.reply && *reply_to == o.reply_to
+            && *reply_text == o.reply_text && *retries == o.retries && *sb_preset == o.sb_preset && *sb == o.sb
+    }
 }
 
 /// APRS-24.2: SmartBeaconing's values, as they are set and kept: slow speed (km/h), slow rate (min), fast speed
@@ -566,6 +582,8 @@ const DIRTY: u8 = 2;
 const AFTER_VOICE: u8 = 4;
 /// APRS-29.2: the beacon mode Tracker starts with when 0 5 6 1 is off or manual: every 10 min.
 pub const TRACKER_BEACON: u8 = 5;
+/// [`crate::settings::Settings::tracker`] from here up: 0 5 6 1's mode before Tracker, plus this.
+const TRACKER_WAS: u8 = 2;
 
 /// What held C at the last tick, [`Holder::bits`] (KISS-9, APRS-29: KISS or beacons turning on or off move it, from
 /// any path that sets them).
@@ -696,7 +714,7 @@ impl App {
     /// the master switch, so beacons never hold C or go out with it Off (APRS-29.1, decision 439; Alex: "if aprs is
     /// off dont beacon", ferrite#101). Manual ("Beacon now" only) doesn't count.
     pub fn beacons_on(&self) -> bool {
-        (self.set.aprs_mode || self.set.tracker) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-83
+        (self.set.aprs_mode || self.set.tracker != 0) && self.aprs.beacons_on() && !self.low_power() && !self.set.kiss_on() && !self.frames_on() // KISS-10, LINK-83
     }
 
     /// KISS-10: why the radio won't send APRS of its own now (KISS on: the app sends), if so.
@@ -721,7 +739,7 @@ impl App {
             Some(Holder::Mode)
         } else if self.set.pocsag_on {
             Some(Holder::Pager) // DEC-20: 0 5 3's Pager
-        } else if self.set.tracker && self.beacons_on() {
+        } else if self.set.tracker != 0 && self.beacons_on() {
             Some(Holder::Beacon) // APRS-29.2: Tracker
         } else {
             None
@@ -799,9 +817,19 @@ impl App {
         }
     }
 
-    /// The settings were loaded and C sent as they say: no toast for what was already so (KISS-9).
+    /// The settings were loaded and C sent as they say: no toast for what was already so (KISS-9). APRS-15.2: C is
+    /// muted or heard again as APRS packets start or stop having it; a mute made on C before stays between.
     pub(crate) fn c_settled(&mut self) {
+        let was = self.c_packets();
         self.aprs_st = self.aprs_st & !HELD | Holder::bits(self.aprs_holder());
+        if self.c_packets() != was {
+            self.aprs_mute_sync();
+        }
+    }
+
+    /// C is held for data (APRS mode, KISS, the app over the link, Tracker or Pager): Mute speaker's (APRS-2).
+    pub(crate) fn c_packets(&self) -> bool {
+        self.aprs_st & HELD != 0
     }
 
     /// The APRS-slot commands for the Radio task: C kept awake with receive priority (APRS mode, KISS:
@@ -873,9 +901,9 @@ impl App {
         SlotCfg { mode: 0, narrow: false, power: self.aprs.power % 3, busy: 1, squelch: own.squelch, ..SlotCfg::default() }
     }
 
-    /// APRS-2, APRS-15.2: C's quick mute follows 0 5 9 6 while APRS mode is on, and is off without it.
+    /// APRS-2, APRS-15.2: C's quick mute follows 0 5 9 6 while C is held for APRS packets, and is off without.
     pub(crate) fn aprs_mute_sync(&mut self) {
-        let on = self.set.aprs_mode && self.set.aprs_mute;
+        let on = self.c_packets() && self.set.aprs_mute;
         let m = if on { self.mute | 1 << APRS_SLOT } else { self.mute & !(1 << APRS_SLOT) };
         if m != self.mute {
             self.mute = m;
@@ -886,15 +914,12 @@ impl App {
     /// APRS mode on or off (0 5 3, APRS-15, APRS-16): C tunes to APRS and is watched, or goes back as it was.
     pub(crate) fn set_aprs_mode(&mut self, on: bool) {
         self.set.aprs_mode = on;
-        self.c_follow();
-        // APRS-15.2: C starts muted in APRS mode (packets decoded, not heard; \* unmutes) and is heard again after
-        self.aprs_mute_sync();
+        self.c_follow(); // APRS-15.2: C muted too (packets decoded, not heard; \* unmutes), and heard again after
         if on {
             let mut f = Buf::<20>::new();
-            let _ = uwrite!(f, "C on {}", Txt(crate::slot::mhz3(self.aprs_freq()).as_bytes()));
-            if self.set.aprs_mute {
-                f.push(b", muted");
-            }
+            let mhz = crate::slot::mhz3(self.aprs_freq());
+            f.push(if self.set.aprs_mute { b"C muted " } else { b"C on " });
+            f.push(mhz.as_bytes());
             self.show_toast(b"APRS mode on", f.as_bytes(), false);
         } else if let Some(h) = self.aprs_holder() {
             let mut b = Buf::<24>::new();
@@ -916,19 +941,19 @@ impl App {
         self.set.pocsag_on = v == 4; // DEC-20: Pager, the same switch as 0 4 2 2
         // Leaving Tracker: the beacon mode it set itself goes back to what it was (off or manual).
         if v != 1 {
-            if let Some(was) = self.tracker_was.take() {
-                if self.aprs.beacon == TRACKER_BEACON {
-                    self.edit_aprs(was as i32, |c, v| c.beacon = v as u8);
-                }
+            if self.set.tracker >= TRACKER_WAS && self.aprs.beacon == TRACKER_BEACON {
+                self.edit_aprs((self.set.tracker - TRACKER_WAS) as i32, |c, v| c.beacon = v as u8);
             }
+            self.set.tracker = 0;
         }
         let port = self.set.kiss_port_kept();
         self.set.kiss_via = port;
-        self.set.tracker = v == 1;
         self.set.kiss_port = if v == 3 { port } else { 0 };
         if v == 1 && !self.aprs.beacons_on() {
-            self.tracker_was = Some(self.aprs.beacon);
+            self.set.tracker = TRACKER_WAS.saturating_add(self.aprs.beacon); // off or manual, as stored
             self.edit_aprs(0, |c, _| c.beacon = TRACKER_BEACON);
+        } else if v == 1 {
+            self.set.tracker = self.set.tracker.max(1);
         }
         self.set_aprs_mode(v == 2);
         match v {
@@ -942,8 +967,15 @@ impl App {
             4 => {
                 // DEC-20: what Pager took C from
                 let mut b = Buf::<28>::new();
-                let _ = uwrite!(b, "C on {}", Txt(crate::slot::mhz3(self.set.pocsag_freq).as_bytes()));
-                if was != 0 && was != 4 {
+                let took = was != 0 && was != 4;
+                if took && self.set.aprs_mute {
+                    b.push(b"C muted"); // APRS-2; the frequency has no room beside what it took C from
+                } else {
+                    let on: &[u8] = if self.set.aprs_mute { b"C muted " } else { b"C on " };
+                    b.push(on);
+                    b.push(crate::slot::mhz3(self.set.pocsag_freq).as_bytes());
+                }
+                if took {
                     let _ = uwrite!(b, ", {} off", crate::settings::APRS_WAS[was as usize]);
                 }
                 self.show_toast(b"Pager on", b.as_bytes(), false);
@@ -1070,6 +1102,21 @@ impl App {
         self.edit_aprs(m as i32, |c, v| c.beacon = v as u8);
     }
 
+    /// TERM-55: the `i`-th mode [`Self::step_beacon`] can reach now, as [`Self::beacon_mode_text`] shows it.
+    pub(crate) fn beacon_choice(&self, i: usize, b: &mut Buf<24>) -> bool {
+        let i = i + if self.set.aprs_select() == 1 { TIMED } else { 0 }; // APRS-29.2: Tracker always beacons
+        match (i, BEACON_MINS.get(i.wrapping_sub(TIMED))) {
+            (0, _) => b.set(b"Off"),
+            (1, _) => b.set(b"Manual"),
+            (_, Some(m)) => {
+                let _ = uwrite!(b, "Every {} min", m);
+            }
+            (DROPPED, _) => b.set(b"Smart"),
+            _ => return false,
+        }
+        true
+    }
+
     /// "Off", "Manual", "Every 10 min", "Smart".
     pub(crate) fn beacon_mode_text<const N: usize>(&self, b: &mut Buf<N>) {
         b.clear();
@@ -1128,7 +1175,14 @@ impl App {
         if Holder::bits(self.aprs_holder()) != self.aprs_st & HELD {
             self.c_follow();
             match self.aprs_holder() {
-                Some(h) => self.show_toast(b"Slot C held by", h.name().as_bytes(), false),
+                Some(h) => {
+                    let mut b = Buf::<20>::new();
+                    b.push(h.name().as_bytes());
+                    if self.c_packets() && self.set.aprs_mute {
+                        b.push(b", muted"); // APRS-15.2
+                    }
+                    self.show_toast(b"Slot C held by", b.as_bytes(), false)
+                }
                 None => self.toast_t(b"Slot C", txt!("restored")),
             }
         }

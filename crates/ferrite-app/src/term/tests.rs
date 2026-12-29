@@ -520,13 +520,13 @@ fn command_line_set_and_get() {
     assert!(r.bottom().contains("Timeout: 10 s"), "{}", r.bottom());
     let bl = r.app.set.backlight;
     r.cmd("set 0 7 4 1 7 s");
-    assert!(r.bottom().contains("one of 10 s, 15 s"), "{}", r.bottom());
+    assert!(r.bottom().contains("one of Never, 5 s, 10 s, 15 s"), "{}", r.bottom());
     assert_eq!(r.app.set.backlight, bl, "a refused value changes nothing");
 }
 
 /// TERM-12, DISP-15.1, DISP-16.1, DISP-22, DISP-23, DISP-26, DISP-17.3: every light setting takes `set` by the value
 /// the radio shows (0 7 4 1 to 0 7 4 5 and 0 7 6), for testing the lights over the cable. Brightness stops at 1
-/// and 10, so `set` walks it both ways; a refused level lists 10 to 1 and changes nothing.
+/// and 10, so `set` walks it both ways; a refused level lists 1 to 10 and changes nothing.
 #[test]
 fn set_every_light_setting() {
     let mut r = Rig::main();
@@ -548,7 +548,7 @@ fn set_every_light_setting() {
     let s = &r.app.set;
     assert_eq!((s.backlight, s.brightness, s.tx_light, s.wake_on, s.keypad_light, s.leds), (4, 4, false, 2, 2, 1));
     r.cmd("set 0 7 4 2 11");
-    assert!(r.bottom().contains("one of 10, 9, 8, 7, 6, 5, 4, 3, 2, 1"), "{}", r.bottom());
+    assert!(r.bottom().contains("one of 1, 2, 3, 4, 5, 6, 7, 8, 9, 10"), "{}", r.bottom());
     assert_eq!(r.app.set.brightness, 4, "a refused level changes nothing");
     // Night red: 0 7 4 2 is its own level.
     r.cmd("set 0 7 1 night red");
@@ -583,7 +583,7 @@ fn set_short_forms() {
     assert_eq!(r.app.set.brightness_night, 1, "Night red has its own level");
     let (theme, bs) = (r.app.set.theme, r.app.bsave);
     for (cmd, says) in [
-        ("set 0 7 1 d", "Theme: one of Night red, Cyberpunk, Colour, Dark, Daylight"),
+        ("set 0 7 1 d", "Theme: one of Dark, Daylight, Night red, Cyberpunk, Colour"),
         ("set 0 7 7 1 level", "Battery Save: one of"),
         ("set 0 7 7 1 4", "Battery Save: one of"),
         ("set 0 7 4 1 7", "Timeout: one of"),
@@ -764,7 +764,7 @@ fn command_lists() {
 fn dump_format() {
     let r = Rig::main();
     let d = dump(&r.app, &r.store, &r.dev);
-    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.16");
+    assert_eq!(d[0], "# Ferrite dump v1, firmware 0.9.19");
     for l in [
         "set 0 7 1 1 Dark                  # Theme",
         "set 0 7 1 2 Phosphor              # Colour",
@@ -996,7 +996,7 @@ fn ch_field_rules() {
     r.cmd("ch 331 \"Hi\" 1296.0");
     assert!(r.store.by_num(330).is_some(), "receive only up there: {}", r.bottom());
     r.cmd("ch 331 offset=+5");
-    assert!(r.bottom().contains("offset: TX outside 64 to 1000 MHz"), "{}", r.bottom());
+    assert!(r.bottom().contains("offset: TX 64-1000 MHz only"), "{}", r.bottom());
     r.cmd("ch 332 \"Odd\" 223.5 tx=446.0");
     r.cmd("ch 332 power high");
     assert_eq!(r.store.by_num(331).unwrap().0.cfg.power, 2, "TX on 70 cm: {}", r.bottom());
@@ -2118,7 +2118,7 @@ fn radio_editor_wins() {
     let c = r.store.by_number(0).unwrap();
     let (z, pos) = (0..r.store.zones()).chain([NO_ZONE]).find_map(|z| (0..r.store.zone_len(z)).find(|&i| r.store.zone_at(z, i).unwrap().num == c.num).map(|i| (z, i))).unwrap();
     r.app.set_channel(r.app.active, z, pos, &r.store);
-    r.app.screen = crate::Screen::ChEdit(crate::screens::chedit::ChEdit { cell: 0 });
+    r.app.screen = crate::Screen::ChEdit(crate::screens::chedit::ChEdit::slot(0));
     r.cmd(&std::format!("ch {} power high", c.num + 1));
     assert!(r.bottom().contains("open in the radio's editor"), "{}", r.bottom());
     assert_eq!(r.store.get(c.num).unwrap(), c, "not written");
@@ -2286,7 +2286,9 @@ fn settings_golden() {
 fn per_screen(s: &str) -> String {
     if ferrite_ui::panel::W < ferrite_ui::panel::H {
         // Ferrite XL: home's OK says "Qck" (the 16 px hint bar's room), the golden the RT-950's "Quick"
-        return if ferrite_ui::fonts::LARGE { s.replace("\"OK\" \"Qck\"", "\"OK\" \"Quick\"") } else { String::from(s) };
+        // (and its bar's pairs as they have room)
+        let hints = |l: &str| if l.contains("hints ") { crate::tests::shown_hints(l) } else { l.into() };
+        return if ferrite_ui::fonts::LARGE { s.lines().map(|l| hints(&l.replace("\"OK\" \"Qck\"", "\"OK\" \"Quick\"")) + "\n").collect() } else { String::from(s) };
     }
     if !ferrite_core::model::FIXED_SUPPLY {
         return s.lines().filter(|l| !l.contains("0 7 3 5")).flat_map(|l| [l, "\n"]).collect();

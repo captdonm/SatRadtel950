@@ -197,6 +197,10 @@ pub enum List {
     Show(u16),
     /// The three slots, one `slot` line each (TERM-35).
     Slots,
+    /// One slot's line (TERM-35): longer than a [`Msg`] with a channel's name, a split and two tones.
+    Slot(u8),
+    /// What a setting can be (TERM-55), by its menu path (0 ends a short one).
+    Choices([u8; 3]),
     /// What the screen shows (`ui`, LINK-19): [`crate::uistate`].
     Ui,
     /// The key names `key` and the link's `KEY` take (`ui keys`).
@@ -1355,6 +1359,9 @@ fn set(app: &mut App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
             return Err(no!(t, "{}: {}", name, why)); // VOX-10: the radio's toast, not "one of Off"
         }
     }
+    if let Some(m) = no_such_value(app, dev, p, name, want) {
+        return Err(t.said(m));
+    }
     match walk(app, dev, p, name, want) {
         // Not one of the values as written: an unambiguous short form names the one meant (`set 0 7 7 1` for
         // "Level 1"); the walk again with that value, so it changes exactly as if typed in full.
@@ -1457,6 +1464,72 @@ fn get(app: &App, dev: &Device, t: &mut Toks) -> Result<Done, No> {
         m.push(b" (not the default)");
     }
     Ok(Done::Said(m))
+}
+
+/// `choices 0 7 1 1` (TERM-55): what a setting can be, without trying any of it: `set` with a wrong value used to
+/// step the live setting through them all to say so (ferrite#816).
+fn choices(t: &mut Toks) -> Result<Done, No> {
+    let (p, n) = path(t)?;
+    if t.peek()?.is_some() {
+        return Err(t.say_t(txt!("choices: a menu number alone, e.g. choices 0 7 1")));
+    }
+    if !groups::is_settable(&p[..n]) || super::blocked(&p[..n]) {
+        return Err(no!(t, "{}: not a setting changed from here", path_name(&p[..n])));
+    }
+    let mut a = [0; 3];
+    a[..n].copy_from_slice(&p[..n]);
+    Ok(Done::List(List::Choices(a)))
+}
+
+/// `choices`' lines: the setting as `get` shows it, then a value a line, `*` before the one in use (one a line, as
+/// the clock's "24 h, GPS" has a comma of its own); a typed setting's one line says what it takes.
+fn choices_line(app: &App, dev: &Device, p: &[u8], i: u16, out: &mut Line) -> bool {
+    let mut now = Buf::<24>::new();
+    value(app, dev, p, &mut now);
+    if i == 0 {
+        path_text(p, out);
+        out.push(b" ");
+        out.push(path_name(p).as_bytes());
+        out.push(b": ");
+        out.push(now.as_bytes());
+        return true;
+    }
+    if let Some(what) = groups::typed(p) {
+        out.push(b"typed: ");
+        out.push(what.as_bytes());
+        return i == 1;
+    }
+    let mut v = Buf::<24>::new();
+    if i > 255 || !groups::choice(app, p, (i - 1) as u8, &mut v) {
+        return false;
+    }
+    // PWR-24: Low Power Mode's "Auto: on" is Auto
+    let on = v == now || now.as_bytes().strip_prefix(v.as_bytes()).is_some_and(|r| r.starts_with(b": "));
+    out.push(if on { b"* " } else { b"  " });
+    out.push(v.as_bytes());
+    true
+}
+
+/// TERM-55: `set` with a value the setting doesn't have is refused from its table, before the live setting is
+/// touched. `None`: go on ([`walk`]).
+fn no_such_value(app: &App, dev: &Device, p: &[u8], name: &str, want: &[u8]) -> Option<Msg> {
+    let mut v = Buf::<24>::new();
+    value(app, dev, p, &mut v);
+    let mut hits = same(v.as_bytes(), want) as u32;
+    let mut all = msg!("{}: one of ", name);
+    let mut n = 0;
+    while groups::choice(app, p, n, &mut v) {
+        if same(v.as_bytes(), want) {
+            return None;
+        }
+        if n > 0 {
+            all.push(b", ");
+        }
+        all.push(v.as_bytes());
+        hits += loose(v.as_bytes(), want) as u32;
+        n += 1;
+    }
+    (n > 0 && hits != 1).then_some(all)
 }
 
 /// A setting's `set` line, or a note for those that change only on the radio.
@@ -1609,14 +1682,14 @@ fn sat_paste<S: ChannelStore>(st: &S, p: &mut SatPaste, line: &[u8], t: &mut Tok
 
 /// Runs one line: typed after `:`, or read by `load` (`loading`: only the lines a dump holds).
 /// Whether a command line changes something (TERM-25: an unapproved Bluetooth device may only read). Reading
-/// is `get`, `help`, `dump`, `mem`/`mem32`, `gpio`, `gps`, `ch`, `zone` or `preset` with nothing more than a number
+/// is `get`, `choices`, `help`, `dump`, `mem`/`mem32`, `gpio`, `gps`, `ch`, `zone` or `preset` with nothing more than a number
 /// (they show it), a bare `home`, `rx` or `txtest`, and `bk settle` alone; everything else, `home N`, the BK4829 and SI4732 commands included, counts
 /// as a write.
 pub fn writes(line: &[u8]) -> bool {
     let mut w = line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty());
     let Some(c) = w.next() else { return false };
     let rest = w.count();
-    let reads = [&b"get"[..], b"help", b"?", b"dump", b"mem", b"mem32", b"gpio", b"mic", b"af"].iter().any(|r| same(c, r));
+    let reads = [&b"get"[..], b"choices", b"help", b"?", b"dump", b"mem", b"mem32", b"gpio", b"mic", b"af"].iter().any(|r| same(c, r));
     // TERM-36: `gps` and `gps query` only read; `gps standby` puts the module to sleep.
     let second = line.split(|b| b.is_ascii_whitespace()).filter(|x| !x.is_empty()).nth(1);
     let reads = reads || same(c, b"gps") && second.is_none_or(|w| same(w, b"query"));
@@ -1642,6 +1715,7 @@ enum C {
     Home,
     Quick,
     Get,
+    Choices,
     Slot,
     Ui,
     Key,
@@ -1679,6 +1753,7 @@ const CMDS: &[(&str, C)] = &[
     ("home", C::Home),
     ("quick", C::Quick),
     ("get", C::Get),
+    ("choices", C::Choices),
     ("slot", C::Slot),
     ("ui", C::Ui),
     ("key", C::Key),
@@ -1744,6 +1819,7 @@ pub fn run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, line: &[u8], lo
     }
 }
 
+#[inline(never)]
 fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool, t: &mut Toks) -> Result<Done, No> {
     let c = match t.next()? {
         None => return Ok(Done::Nothing),
@@ -1753,7 +1829,7 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
     let cmd = CMDS.iter().find(|(n, _)| same(c, n.as_bytes())).map(|e| e.1);
     let cmd = match cmd {
         Some(k) if !loading || matches!(k, C::Set | C::Ch | C::Zone | C::Preset | C::Home) => k,
-        _ if loading => return Err(no!(t, "{} can't be in a load", core::str::from_utf8(c).unwrap_or("that"))),
+        _ if loading => return Err(no!(t, "{} can't be in a load", ferrite_core::strtab::utf8(c).unwrap_or("that"))),
         // TERM-38 (decision 151): a user build knows the bench commands by name only.
         #[cfg(not(feature = "bench"))]
         _ if BENCH_ONLY.iter().any(|b| same(c, b.as_bytes())) => return Err(not_in_build(c, t)),
@@ -1770,14 +1846,15 @@ fn line_run<S: ChannelStore>(app: &mut App, st: &S, dev: &Device, loading: bool,
         C::Home => home(app, st, t),
         C::Quick => quick(st, t),
         C::Get => get(app, dev, t),
+        C::Choices => choices(t),
         C::Slot => slot(app, st, t),
         C::Ui => match t.next()? {
             // LINK-80: the RM-08 mirrors its screen as pixels over USB (`tools/rm08_screen.py`), not as this text: `ui`
             // alone gives the forms there are (the same text as below: the text pack, built from every literal
             // whatever the build, stays the RT-950's)
-            #[cfg(feature = "pixel-mirror")]
+            #[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
             None => Err(t.say_t(txt!("ui, ui keys, ui status or ui radio"))),
-            #[cfg(not(feature = "pixel-mirror"))]
+            #[cfg(any(not(feature = "pixel-mirror"), feature = "screen-readback"))]
             None => Ok(Done::List(List::Ui)),
             Some(Tok::Word(w)) if same(w, b"keys") => Ok(Done::List(List::UiKeys)),
             Some(Tok::Word(w)) if same(w, b"status") => Ok(Done::List(List::UiStatus)),
@@ -1906,6 +1983,7 @@ fn knob<S: ChannelStore>(app: &mut App, st: &S, t: &mut Toks) -> Result<Done, No
 /// `xb`, `xb start`, `xb stop` (XB-20, decision 161): the crossband repeater's state; started as its # starts it
 /// (XB-2's checks, its screen opened from home if it isn't up); stopped as a key stops it. Who ran it is logged
 /// (XB-20.6: the terminal, or the link's port).
+#[inline(never)]
 fn xb(app: &mut App, t: &mut Toks) -> Result<Done, No> {
     use crate::screens::xb;
     use crate::{Dest, Screen};
@@ -2437,6 +2515,7 @@ fn bk_save(t: &mut Toks) -> Result<Done, No> {
 /// `lcd fps N` (1-20, 0 normal), `lcd bl N|normal`, `lcd keys N|normal` (percent) change one thing; `lcd reset`;
 /// `lcd bus` times a whole-screen fill; `lcd hz N|normal` (2000-60000) and `lcd dither N|normal` (tenths of a
 /// percent, 0-50) set the screen light's PWM (DISP-23.1).
+#[inline(never)]
 fn lcd(t: &mut Toks) -> Result<Done, No> {
     use ferrite_core::msg::LcdSet;
     const USAGE: Txt =
@@ -2668,11 +2747,11 @@ fn gps(t: &mut Toks) -> Result<Done, No> {
 
 #[cfg(all(feature = "line-cmds", feature = "bt-audio"))]
 /// The RM-08's `bt` (its own module, `ferrite_core::rm08bt`): the module's state; `list`; `search`, `stop`, `conn N`,
-/// `disc`, `ver`, `role emitter|receiver`. Nothing that changes the module's rate, firmware or pairings exists.
+/// `disc`, `ver`, `name`, `role emitter|receiver`. Nothing that changes the module's rate, firmware or pairings exists.
 fn bt(t: &mut Toks) -> Result<Done, No> {
     use ferrite_core::msg::Bt08Ask as A;
     use ferrite_core::rm08bt::{Req, Role};
-    const USAGE: &str = "bt, bt list, bt search, bt stop, bt conn N, bt disc, bt ver, bt role emitter|receiver";
+    const USAGE: &str = "bt, bt list, bt search, bt stop, bt conn N, bt disc, bt ver, bt name, bt role emitter|receiver";
     let w = match t.next()? {
         None => return Ok(Done::Debug(Job::new(Kind::Bt08(A::Status)))),
         Some(Tok::Word(w)) => w,
@@ -2688,6 +2767,8 @@ fn bt(t: &mut Toks) -> Result<Done, No> {
         A::Do(Req::Disconnect)
     } else if same(w, b"ver") {
         A::Do(Req::Version)
+    } else if same(w, b"name") {
+        A::Do(Req::Name)
     } else if same(w, b"conn") {
         let Some(Tok::Word(n)) = t.next()? else { return Err(t.say(USAGE)) };
         let Some(n) = number(n).filter(|&n| n < ferrite_core::rm08bt::DEVICES as u32) else { return Err(t.say(USAGE)) };
@@ -2804,6 +2885,7 @@ const HEAD: [&str; 3] = [
 ];
 
 /// The dump's next line into `out`; false once it is over (TERM-13: streamed, never held whole).
+#[inline(never)]
 pub fn dump_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, p: &mut DumpPos, out: &mut Line) -> bool {
     out.clear();
     let settable = groups::settable().count();
@@ -2881,6 +2963,7 @@ pub fn dump_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, p: &mut DumpP
 }
 
 /// The console's lists: help, the settings not at their defaults, one channel.
+#[inline(never)]
 pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrite_core::msg::LiveAll, l: List, i: u16, out: &mut Line) -> bool {
     out.clear();
     if !cfg!(feature = "line-cmds") && !matches!(l, List::Ui | List::UiKeys | List::UiStatus | List::UiTexts | List::UiRadio) {
@@ -2935,6 +3018,14 @@ pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrit
             slot_line(app, st, i as u8, out);
             true
         }
+        List::Slot(s) => {
+            if i > 0 {
+                return false;
+            }
+            slot_line(app, st, s, out);
+            true
+        }
+        List::Choices(p) => choices_line(app, dev, &p[..if p[2] == 0 { 2 } else { 3 }], i, out),
         List::Show(n) => match (i, st.get(n)) {
             (0, Some(c)) => {
                 ch_line(&c, st, out);
@@ -2945,15 +3036,17 @@ pub fn list_line<S: ChannelStore>(app: &App, st: &S, dev: &Device, live: &ferrit
     }
 }
 
-static HELP: [Txt; 22] = [
+static HELP: [Txt; 24] = [
     txt!("Commands: type : then one of these, and Enter. A dump is made of the same lines."),
     txt!(""),
     txt!("  set 0 7 1 Dark         a setting, by its number in the radio's menu"),
     txt!("  get 0 7 1   get        one setting; every setting not at its default"),
+    txt!("  choices 0 7 1          what a setting can be, one value a line; changes nothing"),
     txt!("  ch 12                  channel 12, as its ch line"),
     txt!("  slot, slot A           the slots now; slot A 146.52 nfm high tone 100.0, slot A vfo,"),
     txt!("                         slot B active, slot A offset off|-0.6, slot A split 446.0:"),
     txt!("                         as the keys would (a channel slot: add vfo)"),
+    txt!("                         slot A sql 4, slot A step 12.5kHz: its squelch, its VFO's step"),
     txt!("  ch 12 power high       one field: name rx offset tx mode bw tone rxtone txtone"),
     txt!("                         power zone step squelch busy reverse skip aprs rxonly hidden priority"),
     txt!("  ch 12 \"Name\" 146.52 offset=+0.6 tone=100.0 ...   a whole channel"),
@@ -3030,7 +3123,7 @@ static HELP_BENCH: [Txt; 3] = [
 /// slots' working fields, read or changed as the keypad would ([`crate::slotctl`]); a refusal changes nothing. T is
 /// one word (off, 100.0, D023N) or a mode and a value (ctcss 100.0, dcs-n 023, dcs-i 023; TONE-2.1).
 fn slot<S: ChannelStore>(app: &mut App, st: &S, t: &mut Toks) -> Result<Done, No> {
-    const USAGE: Txt = txt!("slot A|B|C [vfo] [FREQ] [MODE] [POWER] [tone|rxtone|txtone T] [offset N] [split TX] [active]");
+    const USAGE: Txt = txt!("slot A|B|C [vfo] [FREQ] [MODE] [POWER] [tone T] [offset N] [split TX] [sql N] [step S] [active]");
     let s = match t.next()? {
         None => return Ok(Done::List(List::Slots)),
         Some(Tok::Word(w)) if w.len() == 1 && (b'a'..=b'c').contains(&w[0].to_ascii_lowercase()) => w[0].to_ascii_lowercase() - b'a',
@@ -3057,6 +3150,15 @@ fn slot<S: ChannelStore>(app: &mut App, st: &S, t: &mut Toks) -> Result<Done, No
         } else if same(w, b"offset") {
             let v = t.word_t(txt!("offset: off, or MHz with a sign, e.g. -0.6"))?;
             c.offset = Some((if same(v, b"off") { 0 } else { offset(v, t)? }, false));
+        } else if same(w, b"sql") || same(w, b"squelch") {
+            let v = t.word_t(txt!("sql: 0 to 9"))?;
+            c.squelch = Some(match v {
+                [d @ b'0'..=b'9'] => d - b'0',
+                _ => return Err(t.say_t(txt!("sql: 0 to 9"))),
+            });
+        } else if same(w, b"step") {
+            let v = t.word_t(txt!("step: one of the radio's steps, e.g. 12.5kHz"))?;
+            c.step = Some(step(v, t)?);
         } else if same(w, b"split") {
             c.offset = Some((freq(t.word_t(txt!("split: the TX frequency in MHz"))?, "split", t)? as i32, true));
         } else if w.first().is_some_and(u8::is_ascii_digit) {
@@ -3068,9 +3170,7 @@ fn slot<S: ChannelStore>(app: &mut App, st: &S, t: &mut Toks) -> Result<Done, No
     if !c.is_empty() {
         app.slot_apply(s, &c, st).map_err(|why| no!(t, "slot {}: {}", Bytes(&[b'A' + s]), why))?;
     }
-    let mut l = Line::new();
-    slot_line(app, st, s, &mut l);
-    Ok(Done::Said(Msg::from(&l.as_bytes()[..l.len().min(96)])))
+    Ok(Done::List(List::Slot(s)))
 }
 
 /// "A* vfo 146.52000 mode=NFM power=high tone=100.0 offset=+0.6" or "B  ch 12 "Club" 145.23000 ...": the active
@@ -3095,6 +3195,12 @@ pub fn slot_line<S: ChannelStore>(app: &App, st: &S, s: u8, out: &mut Line) {
     tones(g.tx_tone, g.rx_tone, out);
     if g.split || g.offset != 0 {
         offset_kv(g.split, g.offset, out);
+    }
+    out.push(b" sql=");
+    out.push(&[b'0' + app.sq_level(s).min(9)]);
+    if g.channel.is_none() && !g.aprs {
+        out.push(b" step=");
+        step_word(app.slots[s as usize].cfg().step, out);
     }
     if g.scanning {
         out.push(b" scanning");

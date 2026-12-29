@@ -64,7 +64,8 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
         if let Some(m) = clock {
             let mut t = Buf::<8>::new();
             let _ = ufmt::uwrite!(t, "{}:{}", ferrite_ui::text::Zero((m / 60) as u32, 2), ferrite_ui::text::Zero((m % 60) as u32, 2));
-            w::field(lcd, panel::W / 2 - w::CLOCK_HALF, 2 * w::CLOCK_HALF, 0, TOP_H, 18, t.as_bytes(), const { &w::st(&BODY_B, LP_BLACK, LP_AMBER, Align::Center) });
+            // between "LOW POWER" (to x 98) and the battery: centred on the screen its field took half of the R
+            w::field(lcd, 102, panel::W - 68 - 102, 0, TOP_H, 18, t.as_bytes(), const { &w::st(&BODY_B, LP_BLACK, LP_AMBER, Align::Center) });
         }
         let mut p = Buf::<6>::new();
         if const { ferrite_core::model::FIXED_SUPPLY } && pct == ferrite_core::model::DV_ABOVE {
@@ -84,7 +85,7 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
     if app.dirty(R_HEAD, Mix::new().h(&h).h(&keyed).h(&rx).get()) || drew {
         lcd.fill(SIDE_W, HEAD.0, panel::W - 2 * SIDE_W, HEAD.1 - HEAD.0, LP_BLACK);
         let tag_w = if keyed || rx { 44 } else { 0 };
-        let name = w::fit(h.as_bytes(), &TITLE, W - tag_w);
+        let name = w::fit_name(crate::screens::xl::no_lead(h.as_bytes(), &TITLE, W - tag_w), &TITLE, W - tag_w);
         w::field(lcd, X, W - tag_w, HEAD.0, HEAD.1, HEAD.2, name, const { &w::st(&TITLE, LP_SUB, LP_BLACK, Align::Left) });
         if keyed {
             filled_tag(lcd, X + W, HEAD.2, b"TX", LP_RED);
@@ -235,6 +236,7 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
             let fill = (BOX.2 - 24) * p as i32 / 1000;
             if app.dirty(R_PAGE, Mix::new().h(&fill).get()) || drew {
                 let (x, y, bw, bh) = BOX;
+                let _box = w::over_screen(); // over the frequency until it goes
                 lcd.fill(x, y, bw, bh, LP_AMBER);
                 lcd.fill(x + 2, y + 2, bw - 4, bh - 4, LP_BLACK);
                 let (l1, l2, bar) = BOX_ROWS;
@@ -254,20 +256,24 @@ pub(crate) fn render(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelSt
     }
 }
 
-/// The bottom band's hints on the RM-08 (16 px): where the three don't fit, the first pair keeps its key alone.
+/// The bottom band's hints in the 16 px text: where the three don't fit, the first pair keeps its key alone, and
+/// where they still don't, the last pair too (its arrows say what they do). A middle pair sits between its neighbours.
 #[inline(never)]
 fn band_large(lcd: &mut impl Panel, items: &[(&str, &str)], colours: (u16, u16, u16)) {
     let n = items.len();
-    let total: i32 = items.iter().map(|(k, l)| w::key_label_in(lcd, 0, 0, k, l, colours, false) + 16).sum();
-    let tight = total > panel::W - 16;
-    for (i, &(k, l)) in items.iter().enumerate() {
-        let l = if tight && i == 0 { "" } else { l };
-        let width = w::key_label_in(lcd, 0, 0, k, l, colours, false);
+    // how many labels go: none, the first pair's, the last pair's too
+    let label = |i: usize, cut: usize| if (cut > 0 && i == 0) || (cut > 1 && i == n - 1) { "" } else { items[i].1 };
+    let total = |lcd: &mut _, cut: usize| (0..n).map(|i| w::key_label_in(lcd, 0, 0, items[i].0, label(i, cut), colours, false) + 16).sum::<i32>();
+    let cut = (0..2).find(|&cut| total(lcd, cut) <= panel::W - 16).unwrap_or(2);
+    let last = panel::W - 8 - if n > 0 { w::key_label_in(lcd, 0, 0, items[n - 1].0, label(n - 1, cut), colours, false) } else { 0 };
+    let mut end = 8;
+    for (i, &(k, _)) in items.iter().enumerate() {
+        let l = label(i, cut);
         let x = match i {
             0 => 8,
-            _ if i == n - 1 => panel::W - 8 - width,
-            _ => (panel::W - width) / 2,
+            _ if i == n - 1 => last,
+            _ => end + (last - end - w::key_label_in(lcd, 0, 0, k, l, colours, false)) / 2,
         };
-        w::key_label_in(lcd, x, panel::H - 8, k, l, colours, true);
+        end = x + w::key_label_in(lcd, x, panel::H - 8, k, l, colours, true);
     }
 }

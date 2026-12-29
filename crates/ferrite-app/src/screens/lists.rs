@@ -13,7 +13,7 @@ use core::hash::Hash;
 use ferrite_ui::fonts::*;
 use ferrite_ui::gfx::*;
 use ferrite_ui::panel::{Panel, W};
-use ferrite_ui::text::Buf;
+use ferrite_ui::text::{Buf, Zero};
 use ferrite_ui::widgets as w;
 use ufmt::uwrite;
 pub(crate) use crate::screens::geometry::lists::*;
@@ -77,6 +77,11 @@ impl App {
                 if d.mode == 0 && s.kept_mode(k) <= 1 {
                     s.keep_mode(k, crate::MODE_UNSET);
                 }
+                // ...and a step kept on 2 m or 1.25 m that is a region default (VFO-1.2, VFO-18)
+                let st = s.kept_step(k);
+                if matches!(k, BAND_VHF | BAND_125M) && (st == d.step || st == STEP_5K) {
+                    s.keep_step(k, crate::MODE_UNSET);
+                }
             }
             if s.cfg != was && s.vfo_mode {
                 self.send_slot(i as u8);
@@ -86,14 +91,13 @@ impl App {
 
     /// "Go" (INBOX-10, MENU-26): the active slot to a VFO on that frequency, then home.
     pub(crate) fn go_freq(&mut self, f: ferrite_core::freq::Freq10) {
-        use crate::slot::{band_near, band_step};
+        use crate::slot::band_near;
         let a = self.active as usize;
         let region = self.set.region();
         let s = &mut self.slots[a];
         let b = band_near(f);
         if band_near(s.vfo) != b || !s.vfo_mode {
-            s.band_mode_change(band_near(s.vfo), b, region); // VFO-1.1 (the same band: its own mode stays)
-            s.cfg.step = band_step(b, region);
+            s.band_mode_change(band_near(s.vfo), b, region); // VFO-1.1, VFO-1.2 (the same band: its own mode and step stay)
             (s.cfg.offset, s.cfg.split) = (0, false);
         }
         (s.vfo_mode, s.vfo, s.mem[b]) = (true, f, f);
@@ -285,6 +289,7 @@ pub(crate) fn sym_icon(lcd: &mut impl Panel, x: i32, y: i32, key: u32, c: u16, b
         return false;
     }
     let ix = x + (TAG_W - 8 - ferrite_ui::aprs_sym::SIZE) / 2;
+    let _symbol = w::overlap_ok(); // the overlay character stands on the icon
     lcd.sym_icon(ix, y, alt, code, c, bg);
     if overlay != 0 {
         let s = [overlay];
@@ -302,6 +307,7 @@ pub(crate) fn row2(lcd: &mut impl Panel, y: i32, r: &Row2, cue: w::Cue) {
     });
 }
 
+#[inline(never)]
 fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
     // (a UI that draws its own: Ferrite XL's 16 px lines need the second line's room)
     if layout::OWN_ROW2 {
@@ -309,6 +315,8 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
     }
     let g = &GEO[r.compact as usize];
     let h = g.h;
+    // two lines in 24 px, or a big title over its line: a "p" may meet the "k" under it
+    let _tight = (r.compact || r.big && r.title.iter().any(|c| b"gjpqy".contains(c))).then(w::overlap_ok);
     let bg = if r.selected { BLUE } else { BG };
     let (fg, sub) = if r.selected { (BLUE_FG, BLUE_FG) } else { (TEXT, SUB) };
     lcd.fill(0, y, W, h - 1, bg);
@@ -352,14 +360,14 @@ fn row2_now(lcd: &mut impl Panel, y: i32, r: &Row2) {
         lcd.fill_r(x, y + g.arrow - 4, 6, 6, 3, if r.selected { BLUE_FG } else { BLUE });
         tx += 10;
     }
-    lcd.text4_rows(tx, base, w::fit(r.title, f, xr - tx), f, fg, bg, y + g.rows.0.max(1), y + g.rows.1);
+    lcd.text4_rows(tx, base, w::fit_name(r.title, f, xr - tx), f, fg, bg, y + g.rows.0.max(1), y + g.rows.1);
     // line 2
     let srw = text4_width(r.sub_right, &BODY);
     if srw > 0 {
         lcd.text4_rows(W - 8 - srw, y + g.sub.0, r.sub_right, &BODY, sub, bg, y + g.sub.1, y + h - 1);
     }
     let sc = if r.selected || r.sub_c == 0 { sub } else { r.sub_c };
-    lcd.text4_rows(x, y + g.sub.0, w::fit(r.sub, &BODY, W - 8 - x - srw - 6), &BODY, sc, bg, y + g.sub.1, y + h - 1);
+    lcd.text4_rows(x, y + g.sub.0, w::fit_name(r.sub, &BODY, W - 8 - x - srw - 6), &BODY, sc, bg, y + g.sub.1, y + h - 1);
 }
 
 impl App {
@@ -434,6 +442,7 @@ impl App {
     }
 
     fn confirm_box_draw(&mut self, lcd: &mut impl Panel, what: &[u8], name: &[u8]) {
+        let _box = w::over_screen(); // over the list
         layout::confirm_box(lcd, what, name);
     }
 }
@@ -445,6 +454,11 @@ super::layout!("lists");
 pub(crate) use layout::head_at;
 use layout::big_title;
 
+/// The two-line rows' big title font, to measure one with.
+pub(crate) fn big_font() -> &'static ferrite_ui::font4::Font4 {
+    big_title(0).0
+}
+
 pub(crate) fn head(lcd: &mut impl Panel, left: &[u8], right: &[u8]) {
     head_at(lcd, HEAD_Y, left, right);
 }
@@ -453,7 +467,12 @@ pub(crate) fn head(lcd: &mut impl Panel, left: &[u8], right: &[u8]) {
 pub(crate) struct Txt<'a>(pub &'a [u8]);
 impl ufmt::uDisplay for Txt<'_> {
     fn fmt<W: ufmt::uWrite + ?Sized>(&self, f: &mut ufmt::Formatter<'_, W>) -> Result<(), W::Error> {
-        f.write_str(core::str::from_utf8(self.0).unwrap_or("?"))
+        /// One copy, not one for each buffer size.
+        #[inline(never)]
+        fn text(b: &[u8]) -> &str {
+            ferrite_core::strtab::utf8(b).unwrap_or("?")
+        }
+        f.write_str(text(self.0))
     }
 }
 
@@ -532,6 +551,7 @@ pub fn ring(lcd: &mut impl Panel, cx: i32, cy: i32, r: i32, t: i32, c: u16) {
 /// The compass (AprsStation, waypoint go): a ring, N at the top, the arrow to the target; None draws a dash.
 pub fn compass(lcd: &mut impl Panel, cx: i32, cy: i32, r: i32, deg: Option<u16>) {
     ferrite_ui::canvas::banded(lcd, cx - r - 1, cy - r - 1, 2 * r + 3, 2 * r + 3, BG, |lcd| {
+        let _dial = w::overlap_ok(); // the N and the needle on the dial
         ring(lcd, cx, cy, r, 2, LINE);
         lcd.text4(cx - 4, cy - r + 17, b"N", &BODY, SUB, BG);
         match deg {
@@ -560,14 +580,49 @@ pub fn isqrt(v: u64) -> u64 {
 
 // ---- numbers ----
 
-/// Distance in metres and bearing in degrees from a to b (flat-earth: within 0.5 % to a few hundred km).
+/// Distance in metres and bearing in degrees from a to b (flat-earth: within 0.5 % to a few hundred km), the short
+/// way round in longitude: 179.9 E to 179.9 W is 0.2 degrees east, across the date line.
 pub fn dist_bearing(a: Pos, b: Pos) -> (u32, u16) {
-    let mid = ((a.lat as i64 + b.lat as i64) / 2 / 1_000_000) as i32; // tenths of a degree
-    let dy = (b.lat as i64 - a.lat as i64).clamp(-2_000_000_000, 2_000_000_000);
-    let dx = ((b.lon as i64 - a.lon as i64) * cos10(mid) as i64 / 4096).clamp(-2_000_000_000, 2_000_000_000);
+    let (dx, dy) = delta(a, b);
     let d = isqrt((dx * dx) as u64 + (dy * dy) as u64);
-    let m = (d * 111_195 / 10_000_000) as u32;
+    let m = (d * M_NUM / M_DEN) as u32;
     (m, atan2_deg(dx, dy))
+}
+
+/// Metres in 1e-7 degree: [`M_NUM`] / [`M_DEN`].
+const M_NUM: u64 = 111_195;
+const M_DEN: u64 = 10_000_000;
+
+/// From a to b, east and north, in 1e-7 degree of latitude, the short way round in longitude.
+pub(crate) fn delta(a: Pos, b: Pos) -> (i64, i64) {
+    let mid = a.lat.saturating_add(b.lat) / 2_000_000; // tenths of a degree
+    let dy = (b.lat as i64 - a.lat as i64).clamp(-2_000_000_000, 2_000_000_000);
+    const TURN: i64 = 3_600_000_000;
+    let dlon = (b.lon as i64 - a.lon as i64 + TURN / 2).rem_euclid(TURN) - TURN / 2;
+    let dx = (dlon * cos10(mid) as i64 / 4096).clamp(-2_000_000_000, 2_000_000_000);
+    (dx, dy)
+}
+
+/// A distance to compare with, for a search over many places (CHAN-29.2): [`Reach::past`] says a place is farther
+/// than it without the root and the arctangent, which cost 0.4 ms a place on the radio (1.7 s for 4000 channels).
+#[derive(Clone, Copy)]
+pub struct Reach(u64);
+
+impl Reach {
+    /// Nothing is past it.
+    pub const ALL: Reach = Reach(u64::MAX);
+
+    pub fn metres(m: u32) -> Reach {
+        // the least distance [`dist_bearing`] gives more than `m` for, squared
+        let d = ((m as u64 + 1) * M_DEN).div_ceil(M_NUM);
+        Reach(d.saturating_mul(d))
+    }
+
+    /// Whether [`dist_bearing`]'s distance from `a` to `b` is more than this one.
+    pub fn past(self, a: Pos, b: Pos) -> bool {
+        let (dx, dy) = delta(a, b);
+        (dx * dx) as u64 + (dy * dy) as u64 >= self.0
+    }
 }
 
 /// Degrees clockwise from north of the vector (east, north).
@@ -656,7 +711,7 @@ pub fn clock_text(now_min: Option<u16>, ago_s: u32, b: &mut Buf<12>) {
     match now_min.filter(|_| ago_s != crate::data::AGO_UNKNOWN) {
         Some(n) => {
             let t = (n as i32 - (ago_s / 60) as i32).rem_euclid(1440);
-            let _ = uwrite!(b, "{}:{}{}", t / 60, if t % 60 < 10 { "0" } else { "" }, t % 60);
+            let _ = uwrite!(b, "{}:{}", t / 60, Zero((t % 60) as u32, 2));
         }
         None => b.set(b"--:--"),
     }
@@ -681,16 +736,16 @@ pub fn pos_text(p: Pos, fmt: u8, b: &mut Buf<32>) {
         let _ = match fmt {
             0 => {
                 let f = (a % 10_000_000 / 100) as u32;
-                uwrite!(b, "{}.{}{}\u{b0}{}", deg, Z5(f), f, h)
+                uwrite!(b, "{}.{}\u{b0}{}", deg, Zero(f, 5), h)
             }
             2 => {
                 let s = ((a % 10_000_000) * 3600 / 10_000_000) as u32; // whole seconds
-                uwrite!(b, "{}\u{b0}{}{}'{}{}\"{}", deg, z(s / 60), s / 60, z(s % 60), s % 60, h)
+                uwrite!(b, "{}\u{b0}{}'{}\"{}", deg, Zero(s / 60, 2), Zero(s % 60, 2), h)
             }
             _ => {
                 let mm = ((a % 10_000_000) * 60_000 / 10_000_000) as u32; // thousandths of a minute
                 let (mi, f) = (mm / 1000, mm % 1000);
-                uwrite!(b, "{}\u{b0}{}{}.{}{}{}'{}", deg, z(mi), mi, f / 100, f / 10 % 10, f % 10, h)
+                uwrite!(b, "{}\u{b0}{}.{}'{}", deg, Zero(mi, 2), Zero(f, 3), h)
             }
         };
     }
@@ -705,37 +760,19 @@ pub(crate) fn coord(v: i32, pos: &str, neg: &str, fmt: u8, b: &mut Buf<24>) {
     let _ = match fmt {
         0 => {
             let f = (a % 10_000_000 / 100) as u32; // 5 decimals
-            uwrite!(b, "{}.{}{}\u{b0} {}", deg, Z5(f), f, h)
+            uwrite!(b, "{}.{}\u{b0} {}", deg, Zero(f, 5), h)
         }
         2 => {
             let ds = (a % 10_000_000) * 36_000 / 10_000_000; // tenths of a second
             let (mi, se) = ((ds / 600) as u32, (ds % 600) as u32);
-            uwrite!(b, "{}\u{b0}{}{}'{}{}.{}\" {}", deg, z(mi), mi, z(se / 10), se / 10, se % 10, h)
+            uwrite!(b, "{}\u{b0}{}'{}.{}\" {}", deg, Zero(mi, 2), Zero(se / 10, 2), se % 10, h)
         }
         _ => {
             let mm = (a % 10_000_000) * 60_000 / 10_000_000; // thousandths of a minute
             let (mi, f) = ((mm / 1000) as u32, (mm % 1000) as u32);
-            uwrite!(b, "{}\u{b0}{}{}.{}{}{}' {}", deg, z(mi), mi, f / 100, f / 10 % 10, f % 10, h)
+            uwrite!(b, "{}\u{b0}{}.{}' {}", deg, Zero(mi, 2), Zero(f, 3), h)
         }
     };
-}
-
-/// Zeros in front of a five-digit fraction.
-struct Z5(u32);
-impl ufmt::uDisplay for Z5 {
-    fn fmt<W: ufmt::uWrite + ?Sized>(&self, f: &mut ufmt::Formatter<'_, W>) -> Result<(), W::Error> {
-        let mut d = 10_000;
-        while d > 1 && self.0 < d {
-            f.write_str("0")?;
-            d /= 10;
-        }
-        Ok(())
-    }
-}
-
-/// "0" before a single digit.
-pub(crate) fn z(v: u32) -> &'static str {
-    if v < 10 { "0" } else { "" }
 }
 
 /// The Maidenhead grid square, six characters ("FN25dk"). GPS-3.2: a position off the globe is taken at its edge, and
@@ -831,6 +868,27 @@ mod tests {
     use super::*;
     use crate::sample::HERE;
 
+    /// GPS-11, CHAN-28: distance and bearing across the date line take the short way round, as the APRS footprint's
+    /// distance does (APRS-35): 179.9 E and 179.9 W on the equator are 0.2 degrees apart, 22.2 km, due east one way
+    /// and due west the other; on Taveuni (Fiji, 16.8 S), which the 180th meridian crosses, 0.02 degrees is 2.1 km.
+    #[test]
+    fn geo_across_the_date_line() {
+        let (e, w) = (Pos { lat: 0, lon: 1_799_000_000 }, Pos { lat: 0, lon: -1_799_000_000 });
+        let (m, b) = dist_bearing(e, w);
+        assert!((22_100..22_400).contains(&m), "{m}");
+        assert_eq!(b, 90, "east across the line");
+        let (m, b) = dist_bearing(w, e);
+        assert!((22_100..22_400).contains(&m), "{m}");
+        assert_eq!(b, 270, "and west back");
+        let (m, b) = dist_bearing(Pos { lat: -168_000_000, lon: 1_799_900_000 }, Pos { lat: -168_000_000, lon: -1_799_900_000 });
+        assert!((2_100..2_160).contains(&m), "{m}");
+        assert_eq!(compass_name(b), "E");
+        // the line itself, written either way, is one place
+        assert_eq!(dist_bearing(Pos { lat: 0, lon: 1_800_000_000 }, Pos { lat: 0, lon: -1_800_000_000 }).0, 0);
+        // and half the way round stays half the way round
+        assert!(dist_bearing(Pos { lat: 0, lon: 0 }, Pos { lat: 0, lon: 1_799_000_000 }).0 > 19_000_000);
+    }
+
     #[test]
     fn geo() {
         // The sample's VE3KPW-9: 4.2 km at 48 degrees.
@@ -847,6 +905,24 @@ mod tests {
         for d in (0..3600).step_by(37) {
             let s = sin10(d) as f64 / 4096.0;
             assert!((s - (d as f64 / 10.0).to_radians().sin()).abs() < 0.003, "{d}");
+        }
+    }
+
+    /// CHAN-29.2: the quick "farther than" agrees with the distance itself, at every edge.
+    #[test]
+    fn reach_agrees_with_the_distance() {
+        let mut x = 0x02F6_E2B1_u32;
+        for k in 0..200_000 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let span = [2_000, 200_000, 20_000_000, 900_000_000][k % 4];
+            let y = x.rotate_left(11);
+            let p = Pos { lat: (HERE.lat as i64 + (x % (2 * span)) as i64 - span as i64).clamp(-900_000_000, 900_000_000) as i32, lon: (HERE.lon as i64 + (y % (2 * span)) as i64 - span as i64).clamp(-1_800_000_000, 1_800_000_000) as i32 };
+            let m = dist_bearing(HERE, p).0;
+            assert!(!Reach::metres(m).past(HERE, p), "{p:?}: {m} m");
+            assert!(m == 0 || Reach::metres(m - 1).past(HERE, p), "{p:?}: {m} m");
+            assert!(!Reach::ALL.past(HERE, p));
         }
     }
 

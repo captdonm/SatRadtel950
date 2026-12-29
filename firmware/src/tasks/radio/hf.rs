@@ -93,6 +93,9 @@ impl Radio {
             if was.is_some_and(|h| h.si) {
                 let _ = self.broadcast(BroadcastCmd::Off).await;
             }
+            if radio_chip::hf_mode_retunes(was.as_ref().map(|h| (h.si, h.mode)), mode) {
+                self.tuned[1] = None; // the same frequency in another mode is a new tune (ferrite#757)
+            }
             self.tune_chip(1, Some((HF_SLOT, freq))).await;
             self.chip(1).af_out(AfOut::Normal);
             speaker(!self.muted);
@@ -118,22 +121,7 @@ impl Radio {
         let (khz, usb, bfo) = ferrite_core::ssb::tune(freq, mode == MODE_USB, mode == MODE_CW);
         if !self.si.patched() {
             self.ssb_at = None;
-            if self.si.mode().is_some() {
-                self.si.power_down(d)?;
-            }
-            si_input(SiMode::Ssb);
-            SI_RST.write(false);
-            Timer::after_millis(10).await;
-            SI_RST.write(true);
-            Timer::after_millis(10).await;
-            self.si.power_up_start(SiMode::Ssb)?;
-            let t0 = now_ms();
-            while !self.si.ready()? {
-                if now_ms() - t0 > SI_TUNE_MAX_MS {
-                    return Err(si4732::Error::Timeout);
-                }
-                Timer::after_millis(5).await;
-            }
+            self.si_up_in(SiMode::Ssb).await?;
             // The patch as soon as the chip answers (AN332: right after POWER_UP), then whatever is left of the
             // crystal's 550 ms before the first tune (stock waits it out first)
             let up = now_ms();
@@ -148,13 +136,7 @@ impl Radio {
         }
         if self.ssb_at != Some((khz, usb)) {
             self.si.tune_start(khz, if usb { Sideband::Usb } else { Sideband::Lsb }, d)?;
-            let t0 = now_ms();
-            while self.si.tune_poll(d)?.is_none() {
-                if now_ms() - t0 > SI_TUNE_MAX_MS {
-                    return Err(si4732::Error::Timeout);
-                }
-                Timer::after_millis(10).await;
-            }
+            self.si_tuned().await?;
             self.ssb_at = Some((khz, usb));
             // HF-19.1: the gain again after a retune, as the ATS Mini's firmware does (ferrite#368)
             self.si.agc(SiOpts::agc_index(self.si_opts.am_agc, 37), d)?;

@@ -11,6 +11,7 @@
 use super::shared::*;
 use super::{Cx, HintList, Hints, View};
 use crate::chan::{ChannelStore, MAX_CHANNELS};
+use crate::hints;
 use crate::keys::{KeyEvent, Press};
 use crate::slot::{band_name, band_of, band_near, chan_label, STEPS};
 use crate::{App, Screen, MENU_TIMEOUT_MS};
@@ -408,7 +409,8 @@ pub(crate) fn refuse(f: Freq10) -> Option<&'static str> {
     if f < LO {
         Some("< 18 MHz: HF mode, MENU 0 3 3") // VFO-14
     } else if f > HI || !ferrite_core::freq::receivable(f) {
-        Some("Can't tune: 18-630, 756-1300 MHz")
+        // (the RM-08's one-line toast has no room for the unit; the page's head says MHz)
+        Some(if ferrite_ui::fonts::UI == "rm08" { "Can't tune: 18-630, 756-1300" } else { "Can't tune: 18-630, 756-1300 MHz" })
     } else {
         None
     }
@@ -487,30 +489,40 @@ impl View for Entry {
 impl Entry {
     /// The hint bar (KEY-9): built at run time, so not a packed set ([`super::Screen::hints`]).
     pub(crate) fn hint_list(self) -> HintList {
-        let back = if self.n == 0 { ("BACK", "Back") } else { ("BACK", "Delete") };
+        // (each with BACK's two words: a set is packed as this radio's bar shows it, `hintplan`)
+        macro_rules! back {
+            ($($h:tt)+) => {
+                if self.n == 0 { hints!($($h)+, "BACK" "Back") } else { hints!($($h)+, "BACK" "Delete") }.list()
+            };
+        }
         if self.accepts_star() {
-            HintList::new(&[("*/OK", "Go"), back]) // VFO-24
+            back!("*/OK" "Go") // VFO-24
         } else if self.wide_next() {
-            HintList::new(&[("*", "again: 4-digit MHz"), back]) // VFO-21: "129." on 100-130
+            hints!("*" "again: 4-digit MHz", "BACK" "Delete").list() // VFO-21: "129." on 100-130
         } else if self.freq_mode() && self.wide && self.n == 3 {
-            // VFO-21: "129" after \* \*: the fourth MHz digit's range (130 has only 1300 in reach)
-            let range = wide(self.three());
-            HintList::new(&[(if self.three() == 130 { "0" } else { "0-9" }, range), back])
+            // VFO-21: "129" after \\* \\*: the fourth MHz digit's range (130 has only 1300 in reach)
+            if self.three() == 130 {
+                hints!("0" "1300 MHz", "BACK" "Delete").list()
+            } else if !layout::RANGE_HINT {
+                hints!("0-9" "1000-1009 MHz", "BACK" "Delete").list() // (Ferrite XL: no room for the range, BACK alone)
+            } else {
+                HintList::new(&[("0-9", wide(self.three())), ("BACK", "Delete")])
+            }
         } else if self.to == EntryFor::OffsetAmount && !self.accepts_star() {
-            HintList::new(&[("^v", "+/-"), ("OK", "Go"), back]) // VFO-26.5
+            back!("^v" "+/-", "OK" "Go") // VFO-26.5
         } else if self.n == 0 && self.to == EntryFor::Setting(FreqSet::Aprs) {
-            HintList::new(&[("#", "Region default"), ("OK", "Go"), back]) // APRS-15.1
+            hints!("#" "Region default", "OK" "Go", "BACK" "Back").list() // APRS-15.1
         } else if self.freq_mode() {
-            HintList::new(&[("*", "Point"), ("OK", "Go"), back])
+            back!("*" "Point", "OK" "Go")
         } else {
-            HintList::new(&[("0-9", "Number"), ("OK", "Go"), back])
+            back!("0-9" "Number", "OK" "Go")
         }
     }
 }
 
 /// OK: go there (the VFO, a channel), or hand the frequency back to the editor that asked.
 /// A frequency typed for a slot's VFO (VFO-11; the terminal's and the link's `slot`, TERM-35): the slot goes to
-/// its VFO there; a new band brings its step and the mode last used on it (VFO-1.1), and the offset's direction kept with its amount (NAV-2).
+/// its VFO there; a new band brings the step and mode last used on it (VFO-1.1, VFO-1.2), and the offset's direction kept with its amount (NAV-2).
 /// `f` has passed [`refuse`].
 pub(crate) fn tune_vfo(app: &mut App, slot: u8, f: Freq10) {
     let region = app.set.region();
@@ -518,8 +530,7 @@ pub(crate) fn tune_vfo(app: &mut App, slot: u8, f: Freq10) {
     let (old, new) = (band_near(s.vfo), band_near(f));
     s.mem[old] = s.vfo;
     if old != new {
-        s.band_mode_change(old, new, region); // VFO-1.1
-        s.cfg.step = crate::slot::band_step(new, region);
+        s.band_mode_change(old, new, region); // VFO-1.1, VFO-1.2
         if s.cfg.offset != 0 && !s.cfg.split {
             s.cfg.offset = s.cfg.offset.signum() * crate::slot::shift_at(f, region);
         }
@@ -551,12 +562,24 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
         return;
     }
     let Some(f) = e.freq() else { return };
+    if let Some(old) = e.stored(app, store) {
+        // EDIT-8: an HF memory, below 18 MHz too; it stays one
+        let c = crate::chan::Channel { rx: f, ..old };
+        if !(crate::chan::CH_LO..crate::chan::HF_TOP).contains(&f) {
+            return app.toast_t(b"HF memory", txt!("0.15 to 64 MHz"));
+        }
+        if let Err(r) = crate::chfield::check_edit(&c) {
+            return app.refusal_toast(r);
+        }
+        super::chedit::put_stored(app, &old, c);
+        return app.back();
+    }
     if let EntryFor::Setting(fs) = e.to {
         // MENU-31: the setting's own range; a refusal leaves the digits on show to fix
         return match fs.set(app, store, f) {
             Ok(()) => app.back(),
             Err(why) => {
-                let (head, body) = why.split_once(": ").unwrap_or((why, ""));
+                let (head, body) = ferrite_core::strtab::cut(why, ": ").unwrap_or((why, ""));
                 app.show_toast(head.as_bytes(), body.as_bytes(), false)
             }
         };
@@ -573,7 +596,7 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
     }
     if let Some(why) = refuse(f) {
         // VFO-21: the entry stays open with its digits, so they can be fixed
-        let (head, body) = why.split_once(": ").unwrap_or((why, ""));
+        let (head, body) = ferrite_core::strtab::cut(why, ": ").unwrap_or((why, ""));
         return app.show_toast(head.as_bytes(), body.as_bytes(), false);
     }
     match e.to {
@@ -588,7 +611,7 @@ fn commit(e: Entry, app: &mut App, store: &impl ChannelStore) {
             if let Some(Err(r)) = ch.map(|c| crate::chfield::check_edit(&crate::chan::Channel { rx: f, ..c })) {
                 return app.refusal_toast(r);
             }
-            super::chedit::edit(app, |c| c.rx = f);
+            super::chedit::edit(app, &mut |c| c.rx = f);
             app.back();
         }
         EntryFor::Repeater => {
@@ -638,6 +661,12 @@ match self.to {
 }
     }
 
+    /// EDIT-8: the stored channel whose frequency is typed.
+    fn stored(self, app: &App, store: &impl ChannelStore) -> Option<crate::chan::Channel> {
+        let e = super::chedit::open_editor(app).filter(|_| self.to == EntryFor::ChannelFreq)?;
+        app.latest(e.num?, store)
+    }
+
     /// The rows and note for what is typed so far.
     pub fn info(self, app: &App, store: &impl ChannelStore, dev: &ferrite_core::msg::Device) -> Info {
             let mut rows: [(&'static [u8], Buf<40>, u16); 4] = [(b"", Buf::new(), TEXT), (b"", Buf::new(), TEXT), (b"", Buf::new(), TEXT), (b"", Buf::new(), TEXT)];
@@ -668,6 +697,11 @@ match self.to {
                 }
                 rows[1].0 = b"Takes";
                 rows[1].1.set(fs.takes().as_bytes());
+            } else if let Some(c) = self.stored(app, store) {
+                rows[0].0 = b"Now";
+                rows[0].1.set(w::freq3(c.rx).as_bytes());
+                rows[1].0 = b"Takes";
+                rows[1].1.set(b"0.15-64 MHz");
             } else if self.freq_mode() {
                 if let Some(f) = self.freq() {
                     // VFO-12: tuned exactly as typed; the step row says whether it sits on the step's grid.
@@ -715,9 +749,9 @@ match self.to {
     /// The help paragraph at the bottom (in the text pack, UPD-22).
     pub fn tip(self) -> crate::text::Txt {
         match self.to {
-            EntryFor::Vfo => txt!("After three digits the point comes by itself; * types it, and * again enters (52*525*)."),
+            EntryFor::Vfo => txt!("The point comes after 3 digits; * types it, * again enters (52*525*).", xl = "The point comes by itself; * types it, * again enters."),
             EntryFor::Channel => txt!("Type the channel number, then OK.", rm08 = "Type the channel number, then Push or MENU."),
-            EntryFor::OffsetAmount => txt!("The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it.", rm08 = "The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; Push or MENU keeps it."),
+            EntryFor::OffsetAmount => txt!("The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it.", rm08 = "The repeater offset in MHz: 7*6 is 7.6. Up makes it +, Down -; Push or MENU keeps it.", xl = "In MHz: 7*6 is 7.6. Up makes it +, Down -; OK keeps it."),
             EntryFor::SplitTx => txt!("Transmit here whatever RX is on. OK or * keeps it; BACK keeps the old shift.", rm08 = "Transmit here whatever RX is on. Push, MENU or * keeps it; EXIT keeps the old shift."),
             _ => txt!("* is the point, then * or OK keeps it. BACK deletes.", rm08 = "* is the point, then *, Push or MENU keeps it. EXIT deletes."),
         }

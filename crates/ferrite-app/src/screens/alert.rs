@@ -18,8 +18,8 @@ use ferrite_ui::panel::Panel;
 use ferrite_ui::text::{Buf, Zero};
 use ufmt::uwrite;
 
-/// The alert's dark red fill.
-const ALERT_BG: u16 = rgb565(0x1A, 0x0E, 0x10);
+/// The alert's dark red fill: a theme token (DISP-9).
+use ferrite_ui::theme::ALERT_BG;
 /// The border flashes at this half-period (WX-6).
 const FLASH_MS: u32 = 500;
 /// No time.
@@ -97,6 +97,11 @@ impl View for Alert {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+        // Another alert while one is up is a page of its own: drawing its heading cleared the rows and the tone's line,
+        // and those that read the same as the first one's (From, Heard, "Tone sounding") stayed blank.
+        let a = &*app.alert_info;
+        let which = Mix::new().h(&a.kind).h(&a.event).h(&a.areas).get();
+        app.new_page(lcd, which);
         layout::render(self, app, lcd, cx);
     }
 

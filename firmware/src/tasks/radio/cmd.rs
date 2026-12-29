@@ -163,8 +163,6 @@ impl Radio {
     #[inline(never)]
     fn cmd_now(&mut self, c: RadioCmd) -> Option<RadioCmd> {
         let now = now_ms() as u32;
-        // The single-receiver command is the active slot's tune.
-        let c = if let RadioCmd::Tune(freq) = c { RadioCmd::TuneSlot { slot: self.active, freq } } else { c };
         self.lease.note(&c, now); // MODE-3
         // Channel scans: the set, priorities, resume rule, start, and the frequencies the UI answers with; one
         // a stopped scan waited for is tuned now.
@@ -247,7 +245,7 @@ impl Radio {
                             let now = if bench_af {
                                 radio_chip::RxSetup { voice_off, ..was }
                             } else {
-                                radio_chip::rx_voice_switch(&mut self.chip(n), &was, voice_off)
+                                radio_chip::rx_voice_switch(self.chip(n), &was, voice_off)
                             };
                             self.rx_set[n as usize] = Some(now);
                             self.rx_data_sync(n, &now); // SND-16: 0 7 5 9's noise gate, live too
@@ -288,7 +286,6 @@ impl Radio {
                     AMP_EN[0].write(true);
                 }
             }
-            RadioCmd::Squelch(l) => self.param(self.active, Param::Squelch, l as i32),
             RadioCmd::BcastSlot(s) => self.bcast_slot = s,
             RadioCmd::HfSeek { up } => self.hf_seek(up),
             RadioCmd::SiOpts(o) => {
@@ -374,7 +371,6 @@ impl Radio {
             // Transmit code is out of this build: the UI refuses first (RX-only build).
             #[cfg(not(feature = "tx"))]
             RadioCmd::Transmit { .. } | RadioCmd::TxCut { .. } | RadioCmd::TransmitData { .. } | RadioCmd::TxPlan { .. } => {}
-            RadioCmd::Tune(_) => {}
             _ => return Some(c),
         }
         None

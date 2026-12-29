@@ -7,6 +7,7 @@
 //! Keys. List: ▲▼ or the knob a pass, OK the pass page, # the alarm picker (SAT-12), ◀▶ one satellite or all.
 //! Pass page: ◀▶ (and the knob) trim the downlink 100 Hz (SAT-8), 1-5 the transponder, * full or half duplex
 //! (SAT-11), # the alarm picker, 0 the pointing page (0 again: the plot, SAT-17), PTT the uplink, BACK the list.
+//! While an SSTV picture comes in, # opens it (SAT-14.5), and # or BACK there goes back to the pass.
 
 use super::shared::*;
 use super::{Cx, Hints, View};
@@ -29,6 +30,8 @@ use ufmt::uwrite;
 const LIST: u8 = 0;
 const PASS: u8 = 1;
 const POINT: u8 = 2;
+/// SAT-14.5: the SSTV picture coming in, drawn as the SSTV screen draws it.
+const PIC: u8 = 3;
 /// `page`'s bit while keyed (the keyed layout, the red bar for the status bar).
 const TX: u8 = 0x80;
 /// No satellite filter.
@@ -66,11 +69,15 @@ impl SatScr {
     }
 }
 
-/// MENU 0 3 6 (SAT-1): the pass list; refused while transmitting or repeating, as HF mode.
+/// MENU 0 3 6 (SAT-1): the pass list; refused while transmitting or repeating, as HF mode,
+/// and with the active slot on 18-64 MHz.
 pub fn open(app: &mut App) -> Screen {
     if app.radio.keyed.is_some() || app.radio.mode == super::activity::Mode::Xb {
         app.show_toast(b"Satellites", if app.radio.keyed.is_some() { b"not keyed" } else { b"stop repeater first" }, false);
         return app.screen;
+    }
+    if app.relay_refuses(super::activity::Mode::Sat) {
+        return app.screen; // SAT-1.1
     }
     Screen::Sat(SatScr::LIST)
 }
@@ -109,6 +116,30 @@ fn alarmed(app: &App, p: &Pass) -> bool {
 /// The pass the list or the page acts on.
 fn target(app: &App, s: SatScr) -> Option<Pass> {
     if s.page() == LIST { nth(app, s, sel_row(app, s)) } else { app.sat.cur }
+}
+
+/// SAT-14.5: the SSTV picture coming in from the satellite: its mode, the lines so far and in all.
+pub(crate) fn receiving(app: &App) -> Option<(&'static str, u16, u16)> {
+    let rx = app.sstv.rx.filter(|_| app.sstv.sat && !app.sstv.open)?;
+    let total = ferrite_core::usstv::Mode::by_vis(rx.vis).map_or(ferrite_core::sstv::LINES as u16, |m| m.lines);
+    Some((ferrite_core::sstv::mode_name(rx.vis), rx.lines, total))
+}
+
+/// SAT-14.5: the pass page's words for it: "Scottie S1, 47%" (a percentage: the lines so far and in all don't fit the
+/// RM-08's column).
+pub(crate) fn rx_text(app: &App, b: &mut Buf<24>) -> bool {
+    let Some((mode, n, all)) = receiving(app) else { return false };
+    let _ = uwrite!(b, "{}, {}%", mode, n as u32 * 100 / all.max(1) as u32);
+    true
+}
+
+/// SAT-14.5: the line under the picture: where the satellite is and when it sets, to keep the antenna on it.
+#[inline(never)]
+pub(crate) fn track(app: &App, b: &mut Buf<40>) {
+    let look = app.sat.cur.zip(app.sat_now()).filter(|(p, n)| p.up(*n)).and_then(|(p, n)| Some((p, n, app.sat_data().look(p.sat, n)?)));
+    let Some((p, now, l)) = look else { return b.set(b"Pass over") };
+    let _ = uwrite!(b, "Az {}\u{b0} El {}\u{b0}, sets in ", (l.az + 0.5) as u32 % 360, l.el.max(0.0) as u32);
+    mmss_after(b, p.los() - now);
 }
 
 /// The uplink's power levels as the options and the pass page name them.
@@ -173,7 +204,13 @@ fn s_level(live: &LiveAll) -> (i16, bool) {
 }
 
 /// `secs` as m:ss after what `b` holds.
+#[inline(always)]
 fn mmss_after<const N: usize>(b: &mut Buf<N>, secs: u32) {
+    b.push(mmss_or_h(secs).as_bytes());
+}
+
+#[inline(never)]
+fn mmss_or_h(secs: u32) -> Buf<8> {
     let mut m = Buf::<8>::new();
     if secs >= 3600 {
         // SAT-17.1: an hour or more as hours and minutes ("1h03"): "62:45" was cut off in the pointing page's field
@@ -182,7 +219,7 @@ fn mmss_after<const N: usize>(b: &mut Buf<N>, secs: u32) {
     } else {
         crate::screens::activity::mmss(secs, &mut m);
     }
-    b.push(m.as_bytes());
+    m
 }
 
 fn tone(t: u16, b: &mut Buf<12>) {
@@ -277,7 +314,7 @@ impl View for SatScr {
             set_prefs(app, self.sat, pr);
             let name = POWER[pr.power as usize % 3].as_bytes();
             let body: &[u8] = if self.page & TX != 0 { b"from the next key-up" } else { name };
-            let head: &[u8] = if self.page & TX != 0 { [&b"Uplink power: Low"[..], b"Uplink power: Mid", b"Uplink power: High"][pr.power as usize] } else { b"Uplink power" };
+            let head: &[u8] = if self.page & TX != 0 { [&b"Uplink: Low"[..], b"Uplink: Mid", b"Uplink: High"][pr.power as usize] } else { b"Uplink power" };
             app.show_popup(head, body);
             return;
         }
@@ -302,6 +339,21 @@ impl View for SatScr {
                 Key::Exit | Key::Hash => s.picker = 0,
                 _ => {}
             }
+            app.screen = Screen::Sat(s);
+            return;
+        }
+        if s.page() == PIC {
+            // SAT-14.5: only the ways out: a trim or a transponder changed unseen would spoil the picture
+            match e.key {
+                Key::Exit | Key::Hash => s.page = PASS,
+                Key::Digit(0) => s.page = POINT,
+                _ => return,
+            }
+            app.screen = Screen::Sat(s);
+            return;
+        }
+        if e.key == Key::Hash && s.page & TX == 0 && receiving(app).is_some() {
+            s.page = PIC;
             app.screen = Screen::Sat(s);
             return;
         }
@@ -454,7 +506,11 @@ impl View for SatScr {
     }
 
     fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        let fresh = app.page(lcd, (self.page, self.picker != 0, self.filter, self.opt != 0));
+        let fresh = {
+            // (a prediction that moves on or ends under the picker changes the whole page: drawn again, once)
+            let under = if self.picker != 0 { (app.sat_data().version(), predict_progress(app).0) } else { (0, 0) };
+            app.page(lcd, (self.page, self.picker != 0, self.filter, self.opt != 0, under))
+        };
         // SAT-12.1: while the alarm picker is up the page under it waits (drawn once as it opens, whole again as it
         // closes): its countdown and live values redrew every second over the box and tore it (Nov 18, 2026)
         if self.picker != 0 && !fresh {
@@ -466,6 +522,7 @@ impl View for SatScr {
         match self.page() {
             LIST => layout::list(app, lcd, self),
             POINT => layout::point(app, lcd, self, cx.live),
+            PIC if self.page & TX == 0 => super::sstv::Sstv { send: None }.render(app, lcd, cx),
             _ => layout::pass_page(app, lcd, self, cx.live),
         }
         if self.picker != 0 {
@@ -495,6 +552,14 @@ impl View for SatScr {
             } else {
                 hints!("PTT" "Release", "*" "FD", LR "Trim")
             }
+        } else if self.page() == PIC {
+            hints!("#" "Pass", "0" "Point", "BACK" "Back")
+        } else if receiving(app).is_some() {
+            if self.page() == POINT {
+                hints!("#" "Picture", "0" "Plot", "BACK" "Back")
+            } else {
+                hints!("#" "Picture", "0" "Point", "BACK" "Back")
+            }
         } else if self.page() == POINT {
             hints!("PTT" "Talk", "0" "Plot", "BACK" "Back")
         } else if app.sat.cur.zip(app.sat_now()).is_some_and(|(p, n)| p.up(n)) {
@@ -508,6 +573,23 @@ impl View for SatScr {
             }
         }
     }
+}
+
+/// The open pass for the pass and pointing pages, or None with "Pass gone" drawn. The record can go and come back (its
+/// flash read fails while the flash is busy, as just after the SSTV screen), so the page is cleared each way: the
+/// message stayed under the pass, and the pass under the message.
+#[inline(never)]
+pub(crate) fn pass_shown(app: &mut App, lcd: &mut impl Panel) -> Option<(Pass, ferrite_core::sat::Sat, ferrite_core::sat::Transponder, ferrite_core::sat::data::Prefs)> {
+    const R_GONE: usize = 15;
+    let cur = app.sat_cur();
+    if cur.is_none() != (app.drawn.hash[R_GONE] != 0) {
+        let key = core::mem::take(&mut app.drawn.hash[R_PAGE]);
+        app.new_page(lcd, key);
+    }
+    if cur.is_none() && app.dirty(R_GONE, 1) {
+        app.empty(lcd, b"Pass gone", b"BACK for the list");
+    }
+    cur
 }
 
 // ---- the satellite's options (SAT-22) ----
@@ -655,6 +737,7 @@ pub(crate) fn page_id(s: &SatScr) -> &'static str {
         LIST => "SatList",
         _ if s.page & TX != 0 => "SatKeyed",
         POINT => "SatPoint",
+        PIC => "SatPicture",
         _ => "SatPass",
     }
 }

@@ -481,11 +481,26 @@ pub fn hf_keeps_speaker(si: bool, was_si: bool, up: SiUp, want_ssb: bool) -> boo
     si && was_si && up == if want_ssb { SiUp::Ssb } else { SiUp::Am }
 }
 
+/// HF-10.2 (ferrite#757): whether HF mode's tune on chip 1 is a whole new one though the frequency stayed: the chip was
+/// on it already (`was`: whether HF's last tune was on the SI4732, and its mode) in another mode. The chip's tune is
+/// skipped when slot and frequency are the same, so AM and FM changed on the screen only.
+pub fn hf_mode_retunes(was: Option<(bool, u8)>, mode: u8) -> bool {
+    matches!(was, Some((false, m)) if m != mode)
+}
+
 /// PWR-23.5, HF-19: leaving HF mode, whether the SI4732 is powered down (and held in reset): when HF's last tune
 /// was on it (`last_on_si`), or whenever it is up in SSB (only HF mode runs SSB), so it never stays powered after HF
 /// mode and the next sideband streams the patch again (the driver's `patched` goes with the power-down).
 pub fn hf_off_powers_down(last_on_si: bool, up: SiUp) -> bool {
     last_on_si || up == SiUp::Ssb
+}
+
+/// BCR-6.1, HF-19: whether the SI4732 is left hard-muted after a start or tune in FM or AM. The broadcast starts
+/// muted and the broadcast's tick unmutes it once it is heard; HF mode's AM has no such tick (HF mode plays the chip
+/// at once, with the speaker), so it is unmuted, also on a chip the broadcast already had up in AM. 0.9.17 muted it
+/// in both, and HF's AM was silent.
+pub fn si_starts_muted(hf: bool) -> bool {
+    !hf
 }
 
 /// What the transmitting chip is set to before the path plan keys it (TX-23).

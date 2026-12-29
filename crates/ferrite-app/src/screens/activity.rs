@@ -78,6 +78,8 @@ pub struct RadioUi {
     /// is installed (PTT and HF mode's keys arrive without the Device).
     pub tx_built: bool,
     pub batt_cut: bool,
+    /// The clock's minute and when it was first seen ([`App::clock_age`]).
+    pub(crate) minute: (Option<u16>, u32),
     pub ssb_patch: bool,
     /// The slot keyed (3 = HF), if any.
     pub keyed: Option<u8>,
@@ -93,6 +95,8 @@ pub struct RadioUi {
     /// The scope's centre, kept between openings.
     pub centre: Freq10,
     pub hits: [Hit; HIT_LIST],
+    /// The counter's tone on the newest hit (TSRCH-18; 0 not known).
+    pub probe_tone: u16,
     /// The scan hit count ([`ferrite_core::msg::SlotLive::hits`]) last counted into the list.
     pub hits_seen: u8,
     /// Scan: zones 0-15 added with digits (SCAN-3).
@@ -176,6 +180,7 @@ impl RadioUi {
         RadioUi {
             tx_built: false,
             batt_cut: false,
+            minute: (None, 0),
             ssb_patch: false,
             keyed: None,
             data_keyed: false,
@@ -185,6 +190,7 @@ impl RadioUi {
             t0: 0,
             centre: 0,
             hits: [Hit { what: 0, at_s: 0, from_s: 0, dbm: 0, n: 0 }; HIT_LIST],
+            probe_tone: 0,
             hits_seen: 0,
             dtmf_seen: 0,
             xb_on: false,
@@ -293,6 +299,15 @@ impl App {
         self.radio.tx_built = dev.tx_built;
         self.radio.batt_cut = dev.battery_cutoff;
         self.radio.ssb_patch = dev.selftest.ssb_patch;
+        if self.radio.minute.0 != dev.clock_min {
+            self.radio.minute = (dev.clock_min, self.now);
+        }
+    }
+
+    /// How old something heard at `at_s` was as the clock's minute came: with that minute, the same clock time in
+    /// every redraw. (By its age now, "14:25" was "14:24" in a row redrawn later in the same minute.)
+    pub(crate) fn clock_age(&self, at_s: u32) -> u32 {
+        ((self.radio.minute.1 / 1000).wrapping_sub(at_s) as i32).max(0) as u32
     }
 
     /// MODE-1: the nearest mode screen's mode, up or under the screen up, keyed or not (PWR-24.4: none of
@@ -302,10 +317,9 @@ impl App {
         for s in core::iter::once(self.screen).chain(under) {
             return Some(match s {
                 // PWR-24.4: no scope, counter, tone search, broadcast, HF mode or crossband in Low Power Mode
-                Screen::Scope(_) | Screen::Counter(_) | Screen::ToneSearch(_) if self.low_power() => continue,
+                Screen::Scope(_) | Screen::Probe(_) if self.low_power() => continue,
                 Screen::Scope(_) => Mode::Scope,
-                Screen::ToneSearch(_) => Mode::Tone,
-                Screen::Counter(_) => Mode::Counter,
+                Screen::Probe(p) => if p.count { Mode::Counter } else { Mode::Tone },
                 Screen::Hf(_) | Screen::Crossband(_) | Screen::Sat(_) if self.low_power() => continue, // PWR-24.4 (ferrite#133)
                 Screen::Hf(_) => Mode::Hf,
                 Screen::Sat(_) => Mode::Sat,
@@ -319,8 +333,18 @@ impl App {
         None
     }
 
+    /// SAT-1.1, ACARS-11.3 (ferrite#758): these two listen above 64 MHz and never move the band relay (SAFE-20), which
+    /// the active slot holds on the HF side while it is on 18-64 MHz: they would hear nothing. Refused then, saying why.
+    pub(crate) fn relay_refuses(&mut self, m: Mode) -> bool {
+        let held = matches!(m, Mode::Sat | Mode::Acars) && crate::chanscan::relay(self);
+        if held {
+            self.show_toast(if m == Mode::Sat { b"Satellites" } else { b"ACARS" }, by_radio!(b"slot is under 64 MHz", rm08 = b"slot under 64 MHz"), false);
+        }
+        held
+    }
+
     /// TX-51 (HF-6, SCOPE-13, SAT-14; ferrite#131): automatic transmissions (APRS frames, KISS) wait while HF
-    /// mode, the band scope, the counter, tone search or the satellite screen runs, also through a person's
+    /// mode, the band scope, the counter, tone search, the satellite screen or ACARS runs, also through a person's
     /// key-up (which stops the mode meanwhile). Home's scope strip doesn't hold them (it stops for the key-up).
     pub fn auto_tx_paused(&self) -> bool {
         self.auto_tx_pause().is_some()
@@ -334,6 +358,7 @@ impl App {
             Mode::Counter => Some("counter"),
             Mode::Tone => Some("tone search"),
             Mode::Sat => Some("satellites"),
+            Mode::Acars => Some("ACARS"),
             _ => None,
         };
         name(self.radio.mode).or_else(|| self.screen_mode().and_then(name)).or_else(|| self.sat_open().then_some("satellites"))
@@ -358,7 +383,7 @@ impl App {
         let rested = self.radio.seen_freq.is_some() && self.now.wrapping_sub(self.radio.freq_at) >= STRIP_REST_MS;
         if matches!(self.screen, Screen::Home) && self.set.layout == 1 && rested && !self.strip_blocked() && !self.strip_paused {
             Mode::Strip
-        } else if self.radio.bcast.is_some() {
+        } else if self.bcast_plays() {
             Mode::Fm
         } else {
             Mode::Off
@@ -387,10 +412,18 @@ impl App {
         if !self.screen_or_under(|s| matches!(s, Screen::Crossband(_))) {
             self.radio.xb_on = false; // left the repeater's screen: it doesn't start again on return
         }
+        // SAT-1.1, ACARS-11.3: the active slot went to 18-64 MHz under one of them (the link's SLOT, a channel): it
+        // would hear nothing from here on, so it closes, saying why
+        if self.radio.keyed.is_none() && self.screen_mode().is_some_and(|m| self.relay_refuses(m)) {
+            self.go_home();
+        }
         let want = self.wanted_mode();
+        if want != Mode::Scope {
+            self.link_scope = 0; // LINK-84.4: the scope left, however: the session that had it is told so
+        }
         // The broadcast: in its own mode, or beside the strip (MODE-5). Stopped before, started after the mode's
         // change (MODE-2's order), and left playing while the strip comes and goes.
-        let fm = want == Mode::Fm || want == Mode::Strip && self.radio.bcast.is_some();
+        let fm = want == Mode::Fm || want == Mode::Strip && self.bcast_plays();
         if !fm && self.radio.fm_on {
             self.radio.fm_on = false;
             self.out.push(RadioCmd::Broadcast(BroadcastCmd::Off));
@@ -479,7 +512,7 @@ impl App {
     /// The slot the tone search up (or under the screen up) searches.
     fn screen_or_under_tone(&self) -> Option<u8> {
         core::iter::once(&self.screen).chain(self.back.iter().flatten()).find_map(|s| match s {
-            Screen::ToneSearch(t) => Some(t.slot),
+            Screen::Probe(p) if !p.count => Some(p.slot),
             _ => None,
         })
     }
@@ -590,7 +623,7 @@ impl App {
 
 /// Text bytes as &str for ufmt (the UI's text is always UTF-8).
 pub fn txt(b: &[u8]) -> &str {
-    core::str::from_utf8(b).unwrap_or("")
+    ferrite_core::strtab::utf8(b).unwrap_or("")
 }
 
 /// "2:47" (minutes and seconds), added to `b`. A shim over one formatting copy for every buffer size.

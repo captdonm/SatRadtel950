@@ -101,7 +101,7 @@ fn single_broadcast() {
     t.shows("No RDS");
     t.app.set_vfo(a, mhz(146) + 52_000); // out of the band: the settings come back
     t.wait(100);
-    t.shows("Squelch");
+    t.shows(if ferrite_ui::fonts::UI == "rt950xl" { "SQL" } else { "Squelch" });
 }
 
 /// HOME-3, HOME-4.1: watch + activity: a scanning card shows its hits and last hit; a channel card its name and
@@ -126,6 +126,22 @@ fn activity_cards() {
     let a = t.app.active;
     fm_live(&mut t, a);
     t.shows("WFM");
-    t.shows("Some text");
+    t.shows(if ferrite_ui::fonts::UI == "rt950xl" { "STATION" } else { "Some text" }); // (nine letters' room: the name)
     t.shows("STEREO");
+}
+
+/// BCR-26.3: the RM-08's single layout has two lines of the radio text (its 34 rows under the frequency hold two).
+#[test]
+fn single_radio_text_two_lines() {
+    if ferrite_ui::panel::W < ferrite_ui::panel::H {
+        return;
+    }
+    let mut t = layout(1);
+    let a = t.app.active;
+    fm_live(&mut t, a);
+    if let ModeLive::Fm { rt, .. } = &mut t.live.mode {
+        rt[..45].copy_from_slice(b"Now playing: Harvest Moon by Neil Young, live");
+    }
+    t.wait(200);
+    t.shows("Now playing: Harvest Moon by Neil Young, live");
 }

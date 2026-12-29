@@ -1,34 +1,33 @@
-//! The battery percentage (PWR-22): this radio's calibrated gauge (0xF200, [`Gauge`], PWR-20) as the
-//! knots of a 2S Li-ion curve, read through a slow average that holds while keyed and briefly after (the pack sags
-//! under the PA); the number shown moves a point at a time, only past a deadband, and rises only on a sustained
-//! increase (charging) at about a charge's pace, so it never jumps about (PWR-22.4). The warning and the cut-off
-//! come from a few seconds' average, so they aren't slowed.
-//!
-//! The six thresholds (t0 the transmit cut-off .. t5 stock's full icon) keep the percentages a 2S Li-ion pack has
-//! at stock's default voltages (6.2, 6.5, 6.8, 7.1, 7.3, 7.7 V), and 8.1 V is 100 % (a full pack at rest under the
-//! receiver's load: the charger stops at 8.4 V, but the pack settles to about 8.14 V within minutes); between knots
-//! the percentage is linear. So a radio whose calibration moved its thresholds moves its curve with them, about
-//! 7.4 V reads half, and the icon's steps (stock's bars, [`bars`]) fall exactly on the thresholds.
+//! The battery percentage (PWR-22): the pack's voltage on a measured Li-ion curve ([`CURVE`]), 0 % at this radio's
+//! calibrated transmit cut-off (0xF200, [`Gauge`], PWR-20), read through a slow average that holds while keyed and
+//! briefly after (the pack sags under the PA); the number shown moves a point at a time, only past a deadband, and
+//! rises only on a sustained increase (charging) at about a charge's pace, so it never jumps about (PWR-22.4). The
+//! warning and the cut-off come from a few seconds' average, so they aren't slowed, and from the calibrated
+//! thresholds alone.
 
 use crate::txcal::Gauge;
 
-/// The percentage at t0..t5, then at [`FULL_MV`].
-pub const KNOT_PCT: [u8; 7] = [0, 5, 15, 30, 45, 65, 100];
 /// A full 2S Li-ion pack at rest under the receiver's load, mV (Alex measured 8.14 V on a full charge, Oct 16, 2026;
-/// decision 199). The charger's 8.4 V cut-off isn't where a full pack sits, so it would never read 100.
-pub const FULL_MV: u32 = 8100;
-/// The reading for [`FULL_MV`] on the 12-bit PA1 scale (48.2 mV per step of the reading >> 4).
-const FULL_RAW: u32 = FULL_MV * 160 / 482;
-/// PWR-22.2: the 65 % knot (t5) sits at least this far below full: some calibrations (both our radios' factory
-/// template, 0xAA: 8.19 V) put stock's full-icon threshold above where a full pack rests, which never read full.
-pub const T5_BELOW_FULL_MV: u32 = 150;
+/// decision 199). The charger's 8.4 V cut-off isn't where a full pack sits, so it would never read 100. 8.1 V until
+/// 0.9.17: packs that weren't full read 100 (ferrite#658), so 8.15 V (decision 601).
+pub const FULL_MV: u32 = 8150;
+/// PWR-22.2: the pack's voltage as the radio reads it (mV) and the charge left there: a measured Li-ion cell's resting
+/// voltage (Analog Devices, "Characterizing a Lithium-Ion (Li+) Cell for Use with an Open-Circuit-Voltage (OCV) Based
+/// Fuel Gauge"), twice, less what this radio reads under its supply (0.10 to 0.16 V, black on a bench supply, Oct 21,
+/// 2026). Straight between: the points left out (30, 40, 60, 70, 80 %) are within 3 points of the line, and the cell's
+/// flat stretch from 20 to 50 % would make a load's few millivolts several points.
+const CURVE: [(u32, u8); 6] = [(7070, 5), (7250, 10), (7350, 20), (7510, 50), (8020, 90), (FULL_MV, 100)];
+/// PWR-22.4: a reading this far below the slow average (mV) or further counts as this far: a loud signal's sag through
+/// the speaker's amplifier is a load, not charge gone, and on the curve's flat stretch it showed as points. Not above a
+/// full pack's voltage, so a pack off the charger comes down as fast as before.
+const SAG_MV: u32 = 50;
 /// A new reading is taken at most this often (the Radio task reads PA1 every 2 s).
 pub const SAMPLE_MS: u32 = 2_000;
 /// Held this long after an unkey: the pack recovers from the transmit sag.
 pub const HOLD_MS: u32 = 10_000;
 /// PWR-22: the slow average behind the shown percentage takes 1/[`SLOW_DIV`] of each reading's difference (about a
 /// minute's time constant at one reading per 2 s): the pack's reading wanders by tens of millivolts with the
-/// receiver's load (the speaker's amplifier, the screen light), and near full a point is about 11 mV.
+/// receiver's load (the speaker's amplifier, the screen light), and a point is about 13 mV, 5 mV from 20 to 50 %.
 pub const SLOW_DIV: u32 = 32;
 /// PWR-22.4: the shown percentage moves only once the slow average's percentage is this many points away from it.
 pub const DEADBAND: u8 = 2;
@@ -47,36 +46,31 @@ pub const RISE_STEP_MS: u32 = 120_000;
 /// reads low, and the slow rise then held it there (black, Oct 28, 2026: red at power-up at 51 %).
 pub const SETTLE_MS: u32 = 15_000;
 
-/// The percentage for a 12-bit PA1 reading on this gauge: 0 at or below the cut-off, 100 at 8.1 V and over.
+/// The percentage for a 12-bit PA1 reading on this gauge: 0 at or below the cut-off, 100 at 8.15 V and over.
 pub fn percent(g: &Gauge, raw: u16) -> u8 {
     let raw = raw as u32;
-    let mut x = [0u32; 7];
-    for (i, t) in g.0[..6].iter().enumerate() {
-        x[i] = (*t as u32) << 4;
-    }
-    x[5] = x[5].min((FULL_MV - T5_BELOW_FULL_MV) * 160 / 482);
-    x[6] = FULL_RAW.max(x[5] + 16);
-    if raw <= x[0] {
+    let (mut x0, mut p0) = ((g.0[0] as u32) << 4, 0);
+    if raw <= x0 {
         return 0;
     }
-    for i in 0..6 {
-        if raw < x[i + 1] {
-            let (p0, p1) = (KNOT_PCT[i] as u32, KNOT_PCT[i + 1] as u32);
-            // a calibration with thresholds out of order gives a flat step, never a division by zero
-            let span = x[i + 1].saturating_sub(x[i]).max(1);
-            return (p0 + raw.saturating_sub(x[i]) * (p1 - p0) / span) as u8;
+    for (mv, p) in CURVE {
+        // the 12-bit PA1 scale: 48.2 mV per step of the reading >> 4
+        let (x, p) = (mv * 160 / 482, p as u32);
+        if raw < x {
+            // (a cut-off calibrated above a point skips it: its reading is past that point)
+            return (p0 + raw.saturating_sub(x0) * (p - p0) / x.saturating_sub(x0).max(1)) as u8;
         }
+        (x0, p0) = (x, p);
     }
     100
 }
 
-/// The status bar icon's fill, 1-4 (SBAR-9): stock's bars, one step less at each threshold from t5 down to t2.
-/// The percentages at the thresholds are the knots, so the icon steps where stock's does.
+/// The status bar icon's fill, 1-4 (SBAR-9).
 pub fn bars(pct: u8) -> u8 {
     match pct {
-        p if p >= KNOT_PCT[5] => 4,
-        p if p >= KNOT_PCT[4] => 3,
-        p if p >= KNOT_PCT[3] => 2,
+        65.. => 4,
+        45.. => 3,
+        30.. => 2,
         _ => 1,
     }
 }
@@ -124,6 +118,8 @@ pub struct Battery {
     step: Option<(i8, u32)>,
     /// When the first reading came (PWR-22.3's settling window).
     first: Option<u32>,
+    /// The settling window has passed: it comes once, not again when the ms clock wraps back onto `first` (49.7 days).
+    settled: bool,
     /// 1 at the warning, 2 at the cut-off (PWR-20), from the few seconds' average.
     level: u8,
     /// Since when the few seconds' average has been above what `level` says.
@@ -148,8 +144,8 @@ impl Battery {
         }
         if raw != 0 && !held && (self.avg.is_none() || now.wrapping_sub(self.last) >= SAMPLE_MS) {
             self.last = now;
-            let first = *self.first.get_or_insert(now);
-            let settling = now.wrapping_sub(first) < SETTLE_MS;
+            self.first.get_or_insert(now);
+            let settling = self.settling(now);
             let r = (raw as u32) << 4;
             // a few seconds' average: each reading moves it a third of the way (about 5 s at one per 2 s)
             let a = self.avg.map_or(r, |a| (2 * a + r) / 3);
@@ -169,13 +165,24 @@ impl Battery {
                 self.step = None;
             } else {
                 let a = a << 4;
-                self.slow = if a >= self.slow { self.slow + (a - self.slow) / SLOW_DIV } else { self.slow - (self.slow - a) / SLOW_DIV };
+                self.slow = if a >= self.slow {
+                    self.slow + (a - self.slow) / SLOW_DIV
+                } else {
+                    let most = if self.slow > (FULL_MV * 160 / 482) << 8 { u32::MAX } else { (SAG_MV * 160 / 482) << 8 };
+                    self.slow - (self.slow - a).min(most) / SLOW_DIV
+                };
                 self.walk(percent(g, ((self.slow + 128) >> 8) as u16), now);
             }
         }
         self.avg?;
-        let settling = self.first.is_some_and(|f| now.wrapping_sub(f) < SETTLE_MS);
+        let settling = self.settling(now);
         Some(Shown { raw: ((self.slow + 128) >> 8) as u16, pct: self.pct, low: self.level > 0, cutoff: self.level > 1, settling })
+    }
+
+    /// PWR-22.3: within the 15 s after the first reading; once past, never again.
+    fn settling(&mut self, now: u32) -> bool {
+        self.settled |= self.first.is_some_and(|f| now.wrapping_sub(f) >= SETTLE_MS);
+        self.first.is_some() && !self.settled
     }
 
     /// PWR-22.4: the shown percentage takes one point towards `target` (the slow average's) at a time, and only
@@ -224,69 +231,47 @@ mod tests {
         (mv * 160 / 482) as u16
     }
 
-    /// PWR-22, PWR-22.1: the knots sit on the calibrated thresholds; 0 at the cut-off, about half at 7.4 V, 100 at 8.1 V
-    /// (a full pack at rest, 8.14 V, reads 100) and flat above; the percentage never falls as the voltage rises.
+    /// The factory template every radio we have a backup of carries.
+    const TEMPLATE: Gauge = Gauge([0x7F, 0x85, 0x91, 0x9A, 0xA2, 0xAA, 0xFF]);
+
+    /// PWR-22.1, PWR-22.2 (ferrite#862): the percentage follows the measured cell within 4 points all the way down
+    /// (stock's bar steps read a half-full pack as 33 % and one with 5 % left as 18 %), whatever the gauge's upper thresholds.
     #[test]
-    fn percent_on_the_thresholds() {
-        let g = Gauge::defaults();
-        for (i, t) in g.0[..6].iter().enumerate() {
-            assert_eq!(percent(&g, (*t as u16) << 4), KNOT_PCT[i], "t{i}");
-        }
-        assert_eq!(percent(&g, raw_mv(6000)), 0);
-        assert_eq!(percent(&g, raw_mv(8400)), 100);
-        assert_eq!(percent(&g, raw_mv(8140)), 100, "Alex's full pack at rest");
-        assert!(percent(&g, raw_mv(8000)) < 100, "below 8.1 V isn't full");
-        assert_eq!(percent(&g, raw_mv(9000)), 100);
-        let half = percent(&g, raw_mv(7400));
-        assert!((45..=55).contains(&half), "7.4 V: {half}");
-        let mut last = 0;
-        for r in 1900..3000u16 {
-            let p = percent(&g, r);
-            assert!(p >= last, "{r}: {p} < {last}");
-            last = p;
-        }
-        // a calibration with its thresholds moved moves the curve: shifted 3 steps up, t3's reading reads 30 %
-        let mut c = g;
-        for t in &mut c.0[..6] {
-            *t += 3;
-        }
-        assert_eq!(percent(&c, (c.0[3] as u16) << 4), 30);
-        assert!(percent(&c, (g.0[3] as u16) << 4) < 30);
-        // thresholds out of order don't divide by zero
-        let bad = Gauge([0x90, 0x90, 0x80, 0x93, 0x98, 0xA0, 0xBB]);
-        for r in (0..4096).step_by(7) {
-            assert!(percent(&bad, r) <= 100);
+    fn percent_follows_the_measured_cell() {
+        // Analog Devices' cell, twice, as black reads it: 0.9649 V + 0.132 (the supply sweep of Oct 21, 2026)
+        let cell = [(3687, 10), (3741, 20), (3775, 30), (3793, 40), (3821, 50), (3884, 60), (3945, 70), (4008, 80), (4086, 90)];
+        for g in [Gauge::defaults(), TEMPLATE] {
+            for (mv, want) in cell {
+                let got = percent(&g, raw_mv(2 * mv * 9649 / 10000 + 132));
+                assert!(got.abs_diff(want) <= 4, "{mv} mV a cell: {got}, the cell {want}");
+            }
+            assert_eq!(percent(&g, raw_mv(8150)), 100, "a full pack at rest (PWR-22.1)");
+            assert_eq!(percent(&g, raw_mv(9000)), 100);
+            assert!((93..=97).contains(&percent(&g, raw_mv(8100))), "#862: a charged pack: {}", percent(&g, raw_mv(8100)));
+            assert!(percent(&g, raw_mv(8110)) < 100, "#658: 8.11 V isn't full");
+            assert_eq!(percent(&g, (g.0[0] as u16) << 4), 0, "the transmit cut-off");
+            assert!(percent(&g, (g.0[1] as u16) << 4) <= 5, "the low warning");
         }
     }
 
-    /// PWR-22.2: a calibration whose full-icon threshold (t5) is above where a full pack rests (both our radios'
-    /// template: 0xAA, 8.19 V) still reads a full pack, 8.14 V, as 100 % and four bars; t5 is capped at 7.95 V, and
-    /// the warning and cut-off stay on the calibrated thresholds.
+    /// PWR-22: the percentage never falls as the voltage rises, and an odd calibration (the cut-off high, or the
+    /// thresholds out of order) gives no division by zero and nothing over 100.
     #[test]
-    fn a_high_full_threshold_still_reads_full() {
-        let g = Gauge([0x7F, 0x85, 0x91, 0x9A, 0xA2, 0xAA, 0xFF]);
-        assert_eq!(percent(&g, raw_mv(8140)), 100);
-        assert_eq!(bars(percent(&g, raw_mv(8140))), 4);
-        assert_eq!(percent(&g, raw_mv(7950)), 65, "the capped t5");
-        assert!(percent(&g, raw_mv(7900)) < 65 && percent(&g, raw_mv(7900)) > 45);
-        assert_eq!(percent(&g, (0xA2u16) << 4), 45, "t4 as calibrated");
-        let mut last = 0;
-        for r in 1900..3000u16 {
-            let p = percent(&g, r);
-            assert!(p >= last, "{r}: {p} < {last}");
-            last = p;
+    fn percent_never_falls_as_the_voltage_rises() {
+        for g in [Gauge::defaults(), TEMPLATE, Gauge([0x95, 0x90, 0x80, 0x93, 0x98, 0xA0, 0xBB]), Gauge([0xFE; 7])] {
+            let mut last = 0;
+            for r in 0..4096 {
+                let p = percent(&g, r);
+                assert!(p >= last && p <= 100, "{g:?} {r}: {p} after {last}");
+                last = p;
+            }
         }
     }
 
-    /// SBAR-9, PWR-22: the icon steps at the thresholds, as stock's bars.
+    /// SBAR-9: the icon's four fills.
     #[test]
-    fn bars_step_at_the_thresholds() {
-        let g = Gauge::defaults();
-        let at = |i: usize, d: i32| bars(percent(&g, (((g.0[i] as i32) << 4) + d) as u16));
-        assert_eq!((at(5, 0), at(5, -1)), (4, 3));
-        assert_eq!((at(4, 0), at(4, -1)), (3, 2));
-        assert_eq!((at(3, 0), at(3, -1)), (2, 1));
-        assert_eq!(at(0, -100), 1);
+    fn bars_steps() {
+        assert_eq!([100, 65, 64, 45, 44, 30, 29, 0].map(bars), [4, 4, 3, 3, 2, 2, 1, 1]);
     }
 
     /// A small deterministic noise source: -1.0..1.0 as -1000..1000.
@@ -333,7 +318,8 @@ mod tests {
     }
 
     /// PWR-22.4: a real discharge still shows: 8.1 V to 6.5 V over three hours with ±40 mV of noise; the shown
-    /// percentage never rises, and stays within 4 points of the curve's for the true voltage.
+    /// percentage never rises, and stays within 6 points of the curve's for the true voltage (this falls evenly; a real
+    /// pack takes far longer over the flat 20 to 50 %, where 5 mV is a point).
     #[test]
     fn tracks_a_slow_discharge() {
         let g = Gauge::defaults();
@@ -347,21 +333,23 @@ mod tests {
             let s = b.update(&g, raw_mv((mv as i32 + n.next() * 40 / 1000) as u32), t, false).unwrap();
             let want = percent(&g, raw_mv(mv));
             assert!(s.pct <= last, "rose at {mv} mV: {} > {last}", s.pct);
-            assert!(s.pct.abs_diff(want) <= 4, "{mv} mV: shows {}, the curve {want}", s.pct);
+            assert!(s.pct.abs_diff(want) <= 6, "{mv} mV: shows {}, the curve {want}", s.pct);
             last = s.pct;
         }
     }
 
-    /// PWR-22.4: a short dip (10 s, 300 mV: the speaker's amplifier on a loud signal) doesn't show at all.
+    /// PWR-22.4: a short dip (10 s, 300 mV: the speaker's amplifier on a loud signal) moves the number a point at
+    /// most, on the flattest part of the curve.
     #[test]
-    fn a_short_dip_does_not_show() {
+    fn a_short_dip_barely_shows() {
         let g = Gauge::defaults();
         let (mut b, mut t) = settled(&g, 7500);
         let p0 = b.update(&g, raw_mv(7500), t, false).unwrap().pct;
-        for i in 0..60 {
+        for i in 0..150 {
             t += SAMPLE_MS;
             let mv = if (1..=5).contains(&i) { 7200 } else { 7500 };
-            assert_eq!(b.update(&g, raw_mv(mv), t, false).unwrap().pct, p0, "at {i}");
+            let last = b.update(&g, raw_mv(mv), t, false).unwrap().pct;
+            assert!(last <= p0 && last + 1 >= p0, "{last} from {p0} at {i}");
         }
     }
 
@@ -473,7 +461,7 @@ mod tests {
 
     /// PWR-22.3, SBAR-9.3 (#658: "the battery indicator quickly changes from 77 -> 88 -> 95 -> 100", no charger): the
     /// power-up reading sags (7.85 V) and the few-second average climbs to the pack's 8.22 V within the settling
-    /// window, through 77, 88 and 95 %, exactly what was reported; every one of those readings is marked settling,
+    /// window, through 77, 88 and 95 % as was reported (76 to 99 % on the measured curve); every one of those readings is marked settling,
     /// so none is shown as a number, and the first one not marked is the settled level.
     #[test]
     fn power_up_climb_is_marked_settling() {
@@ -487,10 +475,26 @@ mod tests {
             t += SAMPLE_MS;
             s = b.update(&g, raw_mv(8220), t, false).unwrap();
         }
-        assert_eq!(&seen[..4], &[77, 88, 95, 100], "the reported climb, all within the window");
+        // 77, 88, 95, 100 with 0.9.16's 8.1 V for 100 (the report)
+        assert_eq!(&seen[..6], &[76, 86, 92, 96, 99, 100], "the climb, all within the window");
         assert!((SETTLE_MS..SETTLE_MS + SAMPLE_MS).contains(&t), "settled at the window's end: {t} ms");
-        assert_eq!(s.pct, 100, "the settled level: 8.22 V is over PWR-22.1's 8.1 V");
+        assert_eq!(s.pct, 100, "the settled level: 8.22 V is over PWR-22.1's 8.15 V");
         assert!(!b.update(&g, raw_mv(8220), t + 1, false).unwrap().settling, "stays settled");
+    }
+
+    /// PWR-22.3, SBAR-9.3: the settling window is the 15 s after the first reading and never again: a radio left on
+    /// for 49.7 days (the ms clock wraps to where the first reading was) keeps its number and doesn't show -- again.
+    #[test]
+    fn settles_once_across_the_clock_wrap() {
+        let g = Gauge::defaults();
+        let (mut b, mut t) = settled(&g, 7400);
+        let pct = b.update(&g, raw_mv(7400), t, false).unwrap().pct;
+        for _ in 0..u32::MAX / SAMPLE_MS + 20 {
+            t = t.wrapping_add(SAMPLE_MS);
+            let s = b.update(&g, raw_mv(7400), t, false).unwrap();
+            assert!(!s.settling, "settling again at {t} ms, a clock wrap after power-on");
+            assert_eq!(s.pct, pct);
+        }
     }
 
     /// PWR-20: the warning below t1, the cut-off below t0, from the shown reading.

@@ -54,6 +54,7 @@ pub mod aprs;
 pub mod contacts;
 pub mod browse;
 pub mod chedit;
+#[cfg(not(target_os = "none"))]
 pub mod coming;
 pub mod confirm;
 pub mod dtmf;
@@ -110,7 +111,9 @@ pub mod link;
 pub(crate) mod lists;
 pub mod log;
 pub mod lowpower;
+pub mod map;
 pub mod msgcard;
+pub(crate) mod chat;
 pub mod msgs;
 pub mod nav;
 pub mod opts;
@@ -132,6 +135,8 @@ pub mod scan;
 pub mod scanlists;
 pub mod scope;
 pub mod setup;
+#[doc(hidden)]
+pub mod hintplan;
 pub(crate) mod shared;
 pub mod shortcut;
 pub mod squelch;
@@ -165,8 +170,10 @@ pub(crate) const STUCK_HEAD: &[u8] = b"PTT stuck";
 /// Which screen is up, with its state. One variant per screen module.
 /// No `PartialEq` outside the tests (ferrite#470: the derived one was built twice, about 3 KB, for a handful of
 /// comparisons): compare a variant with `matches!`.
+/// `repr(u8)` fixes the layout: the variant's byte, then the state at its own alignment ([`state`] reads it there).
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
+#[repr(u8)]
 pub enum Screen {
     /// Home (chapter 6): stateless, so a plain variant.
     Home,
@@ -190,8 +197,7 @@ pub enum Screen {
     Emergency(transmit::Emergency),
     Scan(scan::Scan),
     Scope(scope::Scope),
-    ToneSearch(probe::ToneSearch),
-    Counter(probe::Counter),
+    Probe(probe::Probe),
     Crossband(xb::Crossband),
     Squelch(squelch::Squelch),
     Group(groups::Group),
@@ -205,7 +211,9 @@ pub enum Screen {
     Alert(alert::Alert),
     /// APRS-6.6: the message card over home.
     MsgCard(msgcard::MsgCard),
-    /// A screen not built yet: its name and "coming" (any [`nav::Dest`] without its own screen).
+    /// A screen not built yet: its name and "coming" (any [`nav::Dest`] without its own screen). Host builds only:
+    /// every destination has a screen now, and on the radio its code could never run (2.7 KB of flash, with the chapters and IDs it names).
+    #[cfg(not(target_os = "none"))]
     Coming(coming::Coming),
     // Group C: lists and data
     Log(log::Log),
@@ -213,6 +221,8 @@ pub enum Screen {
     Aprs(aprs::Aprs),
     AprsSent(aprs::Sent),
     AprsTraffic(aprs::Traffic),
+    /// APRS-60: the map, stations and channels around you.
+    Map(map::Map),
     Msgs(msgs::Msgs),
     Compose(msgs::Compose),
     QuickMsgs(msgs::QuickMsgs),
@@ -266,8 +276,7 @@ macro_rules! each {
             Screen::Emergency($s) => $e,
             Screen::Scan($s) => $e,
             Screen::Scope($s) => $e,
-            Screen::ToneSearch($s) => $e,
-            Screen::Counter($s) => $e,
+            Screen::Probe($s) => $e,
             Screen::Crossband($s) => $e,
             Screen::Squelch($s) => $e,
             Screen::Group($s) => $e,
@@ -280,12 +289,14 @@ macro_rules! each {
             Screen::Hf($s) => $e,
             Screen::Alert($s) => $e,
             Screen::MsgCard($s) => $e,
+            #[cfg(not(target_os = "none"))]
             Screen::Coming($s) => $e,
             Screen::Log($s) => $e,
             Screen::Options($s) => $e,
             Screen::Aprs($s) => $e,
             Screen::AprsSent($s) => $e,
             Screen::AprsTraffic($s) => $e,
+            Screen::Map($s) => $e,
             Screen::Msgs($s) => $e,
             Screen::Compose($s) => $e,
             Screen::QuickMsgs($s) => $e,
@@ -409,6 +420,67 @@ pub(crate) fn knob_rows(app: &mut App, d: i32, store: &impl ChannelStore) {
     }
 }
 
+/// The state of a screen known to be `V`'s, read where `repr(u8)` puts a variant's one field: after the variant's byte,
+/// at its own alignment.
+///
+/// # Safety
+/// `s` must be the variant that holds a `V` (or, for home, which has no state, any).
+#[inline(always)]
+unsafe fn state<V: View>(s: &Screen) -> V {
+    const { assert!(align_of::<V>() + size_of::<V>() <= size_of::<Screen>()) };
+    // SAFETY: the caller's; a `repr(u8)` enum's variants are laid out as `repr(C)` structs of the byte and the field.
+    unsafe { (s as *const Screen).cast::<u8>().add(align_of::<V>()).cast::<V>().read() }
+}
+
+/// One screen's drawing, never inlined into [`Screen::render`]'s dispatch (SAFE-8.3).
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
+#[inline(never)]
+unsafe fn view_render<V: View, P: Panel, S: ChannelStore>(s: &Screen, app: &mut App, lcd: &mut P, cx: &Cx<S>) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.render(app, lcd, cx)
+}
+
+/// One screen's keys, in a frame of its own as [`view_render`]: inlined into one [`Screen::key`] they were a 38 KB
+/// function, its registers spilled and its constants out of the short loads' reach.
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
+#[inline(never)]
+unsafe fn view_key<V: View, S: ChannelStore>(s: &Screen, app: &mut App, e: KeyEvent, store: &S) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.key(app, e, store)
+}
+
+/// [`view_render`], [`view_key`] and [`view_knob`] for the type of a screen's state: what [`Screen::render`], [`Screen::key`]
+/// and [`Screen::knob`] pick by the variant, a table of addresses in flash (a call written out for each of the 56
+/// screens was 21 bytes). The three are functions of their own: `tools/stackcheck.py` follows the table by their names.
+#[inline(always)]
+fn render_of<V: View, P: Panel, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, &mut P, &Cx<S>) {
+    view_render::<V, P, S>
+}
+
+#[inline(always)]
+fn key_of<V: View, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, KeyEvent, &S) {
+    view_key::<V, S>
+}
+
+/// One screen's knob, as [`view_key`].
+///
+/// # Safety
+/// [`state`]'s: `s` holds a `V`.
+#[inline(never)]
+unsafe fn view_knob<V: View, S: ChannelStore>(s: &Screen, app: &mut App, d: i32, store: &S) {
+    // SAFETY: the caller's.
+    unsafe { state::<V>(s) }.knob(app, d, store)
+}
+
+#[inline(always)]
+fn knob_of<V: View, S: ChannelStore>(_: V) -> unsafe fn(&Screen, &mut App, i32, &S) {
+    view_knob::<V, S>
+}
+
 impl Screen {
     pub fn name(self) -> &'static str {
         each!(self, s => s.name())
@@ -426,8 +498,11 @@ impl Screen {
         each!(self, s => s.timeout())
     }
 
-    pub(crate) fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
-        each!(self, s => s.key(app, e, store))
+    #[inline(never)]
+    pub(crate) fn key<S: ChannelStore>(self, app: &mut App, e: KeyEvent, store: &S) {
+        let f = each!(self, s => key_of::<_, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, e, store) }
     }
 
     pub(crate) fn options(self, app: &mut App) -> bool {
@@ -458,8 +533,11 @@ impl Screen {
         each!(self, s => s.raw(app, key, code, down))
     }
 
-    pub(crate) fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
-        each!(self, s => s.knob(app, d, store))
+    #[inline(never)]
+    pub(crate) fn knob<S: ChannelStore>(self, app: &mut App, d: i32, store: &S) {
+        let f = each!(self, s => knob_of::<_, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, d, store) }
     }
 
     pub(crate) fn ptt(self, app: &mut App, down: bool) {
@@ -470,18 +548,24 @@ impl Screen {
         each!(self, s => s.tick(app, live))
     }
 
-    fn render(self, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
-        each!(self, s => s.render(app, lcd, cx))
+    /// SAFE-8.3 (Hiram's finding, Dec 2026): each screen drawn in a frame of its own ([`view_render`]), this one only
+    /// the dispatch. With the screens inlined here its frame was the largest screen's (1.5 KB, 1.8 KB in Ferrite XL),
+    /// held under every screen's drawing, home's too: the UI task's deepest path.
+    #[inline(never)]
+    fn render<P: Panel, S: ChannelStore>(self, app: &mut App, lcd: &mut P, cx: &Cx<S>) {
+        let f = each!(self, s => render_of::<_, P, S>(s));
+        // SAFETY: `each!` gave the function of the variant's own state type.
+        unsafe { f(&self, app, lcd, cx) }
     }
 
     /// The hint bar's pairs (KEY-9): the screen's packed set, or the list the few screens that build theirs make.
     pub(crate) fn hints(self, app: &App) -> HintList {
         match self {
-            Screen::Home => home::Home.hint_list(app),
+            Screen::Home if app.lpm_home() => home::Home.hint_list(app), // (Low Power Mode's band fits them its own way)
+            Screen::Home => home::Home.hint_list(app).fitted(),
             Screen::Entry(s) => s.hint_list(),
             Screen::Text(s) => s.hint_list(app),
             Screen::Compose(s) => s.hint_list(app),
-            Screen::Pin(s) => s.hint_list(),
             _ => each!(self, s => s.hints(app)).list(),
         }
     }
@@ -503,6 +587,21 @@ impl App {
         self.drawn = before;
     }
 
+    /// The status bar where it changed. SAFE-8.3: out of [`App::render_all`]'s frame, so the bar as drawn and as
+    /// now (192 B each) aren't held under the screen's drawing, the UI task's deepest path (Dec 21, 2026).
+    #[inline(never)]
+    fn render_sbar(&mut self, lcd: &mut impl Panel, live: &LiveAll, dev: &Device) {
+        if self.screen.bar() && !self.lpm_home() {
+            let sb = self.status_bar(live, dev);
+            if self.drawn.sbar != Some(sb) {
+                sb.draw(lcd, self.drawn.sbar.as_ref());
+                self.drawn.sbar = Some(sb);
+            }
+        } else {
+            self.drawn.sbar = None; // the screen draws its own; the status bar comes back whole
+        }
+    }
+
     /// Draws what changed since the last call: the status bar, the screen, then the hint bar or a toast.
     pub fn render(&mut self, lcd: &mut impl Panel, live: &LiveAll, dev: &Device, store: &impl ChannelStore) {
         // LINK-19's readback counts the redraws that changed something (what was drawn, as the regions record it).
@@ -521,6 +620,14 @@ impl App {
         if before != (self.drawn.screen, self.drawn.sbar, self.drawn.hash, self.drawn.meter, self.toast.is_some()) {
             self.frames = self.frames.wrapping_add(1);
             self.drawn_at = self.now;
+            w::overlap_state(|f| write!(f, "{:?} | theme {} layout {} toast {} menu {}", self.screen, self.set.theme, self.set.layout, self.toast.map_or(0, |t| 1 + t.center as u8), self.qmenu.is_some() as u8));
+            w::overlap_frame(|lcd| {
+                // host tests: the same screen from blank, checked for one thing drawn over another
+                let (drawn, qmenu, toast) = (self.drawn, self.qmenu, self.toast);
+                self.redraw_all();
+                self.render_all(&mut ferrite_ui::canvas::direct(lcd), live, dev, store);
+                (self.drawn, self.qmenu, self.toast) = (drawn, qmenu, toast);
+            });
         }
     }
 
@@ -545,22 +652,18 @@ impl App {
             // DISP-29: the content area's background goes in with the screen's first drawing, where nothing else
             // paints (below)
             self.drawn.hash = [0; shared::REGIONS];
+            self.drawn.table_end = 0;
             self.drawn.meter = [None; SLOTS];
             self.drawn.screen = Some(id);
             self.drawn.popup = 0; // a popup went with the content too
             qmenu::unseen(self); // the quick menu's box went with the content: drawn again whole over the screen
         }
         self.note_device(dev);
-        let t0 = ferrite_ui::prof::now();
-        if self.screen.bar() && !self.lpm_home() {
-            let sb = self.status_bar(live, dev);
-            if self.drawn.sbar != Some(sb) {
-                sb.draw(lcd, self.drawn.sbar.as_ref());
-                self.drawn.sbar = Some(sb);
-            }
-        } else {
-            self.drawn.sbar = None; // the screen draws its own; the status bar comes back whole
+        if matches!(self.screen, Screen::Msgs(_)) {
+            msgs::read_shown(self, store.data()); // APRS-61.3: before the bar, whose envelope counts what is unread
         }
+        let t0 = ferrite_ui::prof::now();
+        self.render_sbar(lcd, live, dev);
         ferrite_ui::prof::add(ferrite_ui::prof::SBAR, t0);
         let popup_gone = self.drawn.popup_gone;
         if popup_gone {
@@ -610,6 +713,10 @@ impl App {
         } else if popup_gone || !(qmenu::frozen(self) || popup_frozen) {
             // through a band that passes straight on, so each screen's drawing is compiled once (as `fresh`'s)
             self.screen.render(self, &mut ferrite_ui::canvas::direct(lcd), &cx);
+            if self.drawn.cue.h == w::Cue::GONE {
+                self.drawn.cue.h = 0;
+                self.screen.render(self, &mut ferrite_ui::canvas::direct(lcd), &cx); // the rows the cue left
+            }
         }
         ferrite_ui::prof::add(ferrite_ui::prof::SCREEN, t0);
         let t0 = ferrite_ui::prof::now();
@@ -638,7 +745,39 @@ impl App {
     }
 }
 
+#[cfg(test)]
+impl App {
+    /// Host tests (`tests::contrast`): the screen as it stands drawn whole in theme `theme` (the Colour theme in
+    /// colour `color`) into `lcd`, then the app's drawing state put back, so its next render goes on from what it
+    /// drew last, as if this never happened.
+    pub(crate) fn render_in_theme(&mut self, theme: u8, color: u8, lcd: &mut impl Panel, live: &LiveAll, dev: &Device, store: &impl ChannelStore) {
+        let keep = (self.drawn, self.frames, self.drawn_at, self.tx_still, self.set.theme, self.set.theme_color);
+        let was = (ferrite_ui::theme::get(), ferrite_ui::theme::color());
+        self.set.theme = theme;
+        self.set.theme_color = color;
+        self.redraw_all();
+        self.drawn.popup_gone = false;
+        self.drawn.qmenu_gone = false;
+        self.render_all(lcd, live, dev, store);
+        (self.drawn, self.frames, self.drawn_at, self.tx_still, self.set.theme, self.set.theme_color) = keep;
+        ferrite_ui::theme::set(was.0);
+        ferrite_ui::theme::set_color(was.1);
+    }
+}
+
 /// A screen name of more than 8 characters, shortened for the status bar (SBAR-5); others as they are.
+/// A menu item's name as the status bar's title: 10 characters, whole words only.
+pub(crate) fn bar_title(s: &[u8]) -> &[u8] {
+    if s.len() <= 10 {
+        return s;
+    }
+    if s == b"Connections" {
+        return b"Link"; // (one word, 11 letters)
+    }
+    let s = &s[..s[..11].iter().rposition(|&c| c == b' ').unwrap_or(10)];
+    s.strip_suffix(b" and").unwrap_or(s) // ("Setup and" of "Setup and reset")
+}
+
 pub(crate) fn short_title(name: &str) -> &str {
     match name {
         "Extend TX" => "Extend",

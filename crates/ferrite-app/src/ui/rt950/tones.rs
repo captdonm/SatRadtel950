@@ -13,6 +13,9 @@ use ferrite_ui::widgets as w;
 
 /// [`Tones`]'s drawing.
 pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl ChannelStore>) {
+    // the two pages' rows, pickers and notes are in different places: a page starts from blank (the other's showed
+    // around this one's)
+    app.new_page(lcd, this.row as u32 / 2 + 1);
     app.editor_head(lcd, cx);
     let (rx, tx) = (get(app, true), get(app, false));
     let page = this.row / 2;
@@ -25,7 +28,7 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
             let y = 46 + i as i32 * 36;
             let (bg, border) = if f { (FOCUS, BLUE) } else { (BG, LINE) };
             // 33 px: the 9 px capitals centre (DISP-19)
-            ferrite_ui::canvas::banded(lcd, 6, y, 228, 33, BG, |lcd| {
+            ferrite_ui::canvas::banded(lcd, 6, y, 228, 33, BG, move |lcd| {
                 lcd.fill_r(6, y, 228, 33, 2, bg);
                 let mut b = Buf::<16>::new();
                 text(t, &mut b);
@@ -46,15 +49,15 @@ pub(super) fn render(this: Tones, app: &mut App, lcd: &mut impl Panel, cx: &Cx<i
     let m = mode_of(t);
     if app.dirty(R_INFO, Mix::new().h(&page).h(&m).get()) {
         let names: [&[u8]; 4] = MODE_NAMES.map(|n| n.as_bytes());
-        ferrite_ui::canvas::banded(lcd, 8, 122, 224, 17, BG, |lcd| w::chips_sel(lcd, 8, 122, 224, &names, Some(m as usize), BG));
+        ferrite_ui::canvas::banded(lcd, 8, 122, 224, 17, BG, move |lcd| w::chips_sel(lcd, 8, 122, 224, &names, Some(m as usize), BG));
     }
     if app.dirty(R_SUB, Mix::new().h(&page).h(&t).get()) {
-        ferrite_ui::canvas::banded(lcd, 40, 140, 160, 72, BG, |lcd| {
+        ferrite_ui::canvas::banded(lcd, 40, 140, 160, 72, BG, move |lcd| {
             if m == 0 {
                 w::field(lcd, 40, 160, 146, 200, 177, b"No tone", const { &w::st(&UI_12, DIM, BG, Align::Center) });
             } else {
                 let (lo, n) = mode_range(m);
-                picker(lcd, 40, 146, 160, 3, 18, tone_index(t) - lo, n, |i, b| text(tone_at(lo + i), b), BG);
+                picker(lcd, 40, 146, 160, 3, 18, tone_index(t) - lo, n, &|i, b| text(tone_at(lo + i), b), BG);
             }
         });
     }
@@ -80,7 +83,7 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
         if app.dirty(R_ROW + i, Mix::new().h(&1u8).h(&v).h(&f).get()) {
             let y = 46 + i as i32 * 36;
             let (bg, border) = if f { (FOCUS, BLUE) } else { (BG, LINE) };
-            ferrite_ui::canvas::banded(lcd, 6, y, 228, 33, BG, |lcd| {
+            ferrite_ui::canvas::banded(lcd, 6, y, 228, 33, BG, move |lcd| {
                 lcd.fill_r(6, y, 228, 33, 2, bg);
                 w::field(lcd, 14, 70, y + 2, y + 30, y + 21, label.as_bytes(), &w::st(&UI_12, if f { BLUE } else { SUB }, bg, Align::Left));
                 w::field(lcd, 84, 150, y + 2, y + 30, y + 21, name.as_bytes(), &w::st(&UI_12B, TEXT, bg, Align::Left));
@@ -94,12 +97,12 @@ pub(crate) fn render_ch(this: Tones, app: &mut App, lcd: &mut impl Panel, _cx: &
     let (v, n) = ch_value(app, this.row);
     let end = this.row == 2;
     if app.dirty(R_SUB, Mix::new().h(&1u8).h(&this.row).h(&v).get()) {
-        picker(lcd, 40, 122, 160, 5, 18, v as i32, n as i32, |i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
+        picker(lcd, 40, 122, 160, 5, 18, v as i32, n as i32, &|i, b| b.set(if end { END_TONES[i as usize] } else { TAILS[i as usize] }.as_bytes()), BG);
     }
     if app.dirty(R_NOTE, Mix::new().h(&1u8).h(&end).get()) {
         // the radio's own setting for this row: End tone 0 8 4, Tail removal 0 8 8 2
         let note: &[u8] = if end { b"Global: the radio's, MENU 0 8 4" } else { b"Global: radio's, MENU 0 8 8 2" };
         w::field(lcd, 8, 224, 216, 233, 229, note, const { &w::st(&UI_12, DIM, BG, Align::Center) });
     }
-    app.help_txt(lcd, 250, 46, txt!("This channel's end tone and tail removal."), b"MENU 4");
+    app.help_txt(lcd, 250, 46, txt!("This channel's end tone and tail removal.", rm08 = "Its end tone and tail.", xl = "This channel's end tone and tail."), b"MENU 4");
 }
