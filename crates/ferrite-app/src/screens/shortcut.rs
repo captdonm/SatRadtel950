@@ -21,7 +21,7 @@ pub struct Shortcut {
 
 /// The ten shortcuts (KEY-11), by digit.
 pub(crate) const SHORTCUTS: [&str; 10] = [
-    "Home channel",
+    "Satellites",
     "Band scope",
     "TX power",
     "Squelch",
@@ -29,7 +29,7 @@ pub(crate) const SHORTCUTS: [&str; 10] = [
     "Tones",
     "Step",
     "Shift",
-    "Offset",
+    "GPS",
     "Copy VFO/channel",
 ];
 

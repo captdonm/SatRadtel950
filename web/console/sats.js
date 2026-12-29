@@ -1,4 +1,4 @@
-// SatRadtel950 Console: SatTrakR's satellite list and keps into the radio's satellite records.
+// SpaceOdyssey950 Console: SatTrakR's satellite list and keps into the radio's satellite records.
 // The same rules as tools/sattrakr_sats.py (tested byte for byte against it): one radio satellite per NORAD number,
 // up to 5 transponders, FM/SSTV/APRS only, SSTV downlinks marked for the recorder, receive-only where the radio
 // can't transmit.
@@ -285,7 +285,7 @@ export function backupFile(recs, inf) {
 
 export function readBackup(bytes) {
   const tag = new TextDecoder().decode(bytes.slice(0, 8));
-  if (tag !== "SRSATS1\0") throw new Error("not a SatRadtel950 satellite backup");
+  if (tag !== "SRSATS1\0") throw new Error("not a SpaceOdyssey950 satellite backup");
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const n = v.getUint16(8, true), li = v.getUint16(10, true);
   const inf = bytes.slice(12, 12 + li), recs = [];

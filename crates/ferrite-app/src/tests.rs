@@ -694,8 +694,8 @@ fn shortcuts_and_menu_paths() {
         assert_eq!(t.app.screen(), Screen::Home);
     }
     // VFO-26: 8 types the offset's amount, from empty; BACK comes home
-    t.hold(Key::Digit(8));
-    assert_eq!(t.app.screen().name(), "Frequency entry", "hold 8");
+    t.hold(Key::Digit(8)); // W8CPT-SpaceOdyssey950: GPS position
+    assert_eq!(t.app.screen().name(), "GPS position", "hold 8");
     t.tap(Key::Exit);
     assert_eq!(t.app.screen(), Screen::Home);
     t.hold(Key::Digit(2)); // TX power: low -> mid

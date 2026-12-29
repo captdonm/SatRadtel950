@@ -1,4 +1,4 @@
-//! # satrec: SatRadtel950's pass recorder
+//! # satrec: SpaceOdyssey950's pass recorder
 //!
 //! Records satellite passes into the SPI flash so they can be played back on the radio later (into the Robot36 app
 //! for SSTV, or by ear for voice QSOs) or copied to a PC as WAV files.

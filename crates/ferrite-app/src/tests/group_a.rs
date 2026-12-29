@@ -249,15 +249,7 @@ fn channel_editor() {
     t.knob(1);
     assert_ne!(t.app.slot(0).cfg().rx_tone, rx0);
     assert!(matches!(t.writes()[..], [ChanWrite::Put { ch, .. }] if ch.cfg.rx_tone != rx0));
-    // Home on, leave, go to the VFO; hold 0 brings the home channel back (CHAN-19).
-    t.app.settings_mut().home_ch = Some(10);
-    t.tap(Key::Exit);
-    t.tap(Key::VfoMem);
-    assert!(!t.app.slot(0).on_channel());
-    t.hold(Key::Digit(0));
-    assert_eq!(t.app.screen(), Screen::Home);
-    assert_eq!(t.app.slot(0).ch.unwrap().name(), b"North hill");
-    assert!(t.app.slot(0).on_channel());
+    // (W8CPT-SpaceOdyssey950: hold 0 opens Satellites, so Ferrite's home-channel recall check is left out.)
 }
 
 /// CHAN-32, decision 223: the channel editor keeps the shared channel rules (crate::chfield). An RX-only channel's

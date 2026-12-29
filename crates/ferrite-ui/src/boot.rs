@@ -20,10 +20,18 @@ use crate::text::Buf;
 use crate::v;
 use crate::widgets::{fit, hint_bar, HINT_Y, SHORT};
 
-/// W8CPT-SatRadtel950-Pro: the boot screen's name in place of Ferrite's wordmark and logo (TRADEMARKS.md), and the
+/// W8CPT-SpaceOdyssey950: the boot screen's name in place of Ferrite's wordmark and logo (TRADEMARKS.md), and the
 /// short name on the owner card's bottom line.
-pub const WORDMARK: &[u8] = b"SatRadtel950";
-pub const SHORT_NAME: &[u8] = b"SATRADTEL950";
+pub const WORDMARK: &[u8] = b"Space Odyssey";
+/// The name's second line, under [`WORDMARK`] (W8CPT's layout B, Dec 29, 2026).
+pub const WORDMARK2: &[u8] = b"950";
+pub const SHORT_NAME: &[u8] = b"ODYSSEY950";
+
+/// The name on two lines: "Space Odyssey" big, "950" under it, where Ferrite's wordmark stood.
+fn draw_name(lcd: &mut dyn Panel) {
+    lcd.text4_aligned(W / 2, NAME_BASE - 26, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
+    lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, WORDMARK2, &NAME_22, TEXT, BG);
+}
 
 /// The line under the name: who, the release, and the Ferrite it is built from ("W8CPT R1 · from Ferrite
 /// v0.9.19"). About says "Unofficial" (SELF-5.1).
@@ -217,10 +225,9 @@ fn flash(t: u32) -> u32 {
 /// `bootanim`'s.
 #[inline(never)]
 fn anim(lcd: &mut dyn Panel, t: u32) {
-    // W8CPT-SatRadtel950-Pro: no Ferrite logo or animated wordmark (TRADEMARKS.md): its own name at the flash.
-    if t >= FLASH_AT {
-        lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
-    }
+    // W8CPT-SpaceOdyssey950: no Ferrite logo or animated wordmark (TRADEMARKS.md): its own name at the flash.
+    // (the name is drawn whole with the screen: a frame writes nothing)
+    let _ = t;
     if true {
         return;
     }
@@ -272,7 +279,7 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
 /// (UPD-23); the wordmark alone otherwise.
 #[inline(never)]
 fn still_logo(lcd: &mut dyn Panel) {
-    if false && crate::logo::present() { // W8CPT-SatRadtel950-Pro: no Ferrite logo (TRADEMARKS.md)
+    if false && crate::logo::present() { // W8CPT-SpaceOdyssey950: no Ferrite logo (TRADEMARKS.md)
         let bg = map_bg(BG);
         let (ring, wind) = (ink_on(map(SUB), bg), ink_on(map(BLUE), bg));
         bootanim::logo(lcd, LOGO_X, LOGO_Y, &Logo { bg, ring, wind: [(wind, 15); WINDINGS], halo: [bg; 16], peak: 0 });
@@ -296,10 +303,10 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
             anim(lcd, t);
         } else {
             still_logo(lcd);
-            lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
         }
+        draw_name(lcd);
         let mut ed = Buf::<48>::new();
-        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, fit(edition_line(&mut ed, b.version), &BODY, W - 8), &BODY, SUB, BG);
+        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, fit(edition_line(&mut ed, b.version), &BODY, W - 24), &BODY, SUB, BG);
         if let Some(l) = b.line {
             lcd.text4_aligned(W / 2, LINE_BASE, Align::Center, crate::widgets::fit_name(l, &TITLE, COL), &TITLE, TEXT, BG);
         }
@@ -404,10 +411,11 @@ mod tests {
     /// BOOT-9 (#672): on every screen size the logo screen's lines don't cover each other: adding the line under
     /// the version (a callsign with descenders' room) and a status note changes only pixels that were the ground,
     /// so the wordmark, the version and the line each show whole (the RM-08's line box once hid half the version).
-    /// W8CPT-SatRadtel950-Pro: its name and the release line fit the screen whole.
+    /// W8CPT-SpaceOdyssey950: its name and the release line fit the screen whole.
     #[test]
     fn edition_fits() {
         assert!(text4_width(WORDMARK, &NAME_26) <= W - 16, "name {}", text4_width(WORDMARK, &NAME_26));
+        assert!(text4_width(WORDMARK2, &NAME_22) <= W - 16);
         let mut b = Buf::<48>::new();
         let l = edition_line(&mut b, "v0.9.19");
         assert!(text4_width(l, &BODY) <= W - 8, "line {}", text4_width(l, &BODY));
@@ -468,7 +476,7 @@ mod tests {
         draw(&mut fb, &b);
         assert!(count(&fb, STATUS.0, STATUS.1, RED) > 50, "the check's line in red");
         assert!((H - 22..H).flat_map(|y| (0..W).map(move |x| (x, y))).any(|(x, y)| fb.at(x, y) != BG), "any key: continue");
-        // W8CPT-SatRadtel950-Pro: no Ferrite logo (TRADEMARKS.md), its name instead
+        // W8CPT-SpaceOdyssey950: no Ferrite logo (TRADEMARKS.md), its name instead
         assert!(count(&fb, LOGO_Y, LOGO_Y + 112, BLUE) == 0, "no Ferrite logo");
     }
 
@@ -654,12 +662,13 @@ mod tests {
         draw(&mut still, &b);
         draw_at(&mut first, &b, 0);
         assert!(shot(&still, NAME_Y.1, H) == shot(&first, NAME_Y.1, H), "below the wordmark: as the still screen");
-        assert!(shot(&first, 0, NAME_Y.1).iter().all(|&c| c == BG), "no logo or wordmark yet");
+        // W8CPT-SpaceOdyssey950: no animation, its name is there from the first frame too
+        assert!(shot(&still, 0, NAME_Y.1) == shot(&first, 0, NAME_Y.1), "the name from the first frame");
     }
 
     /// BOOT-18.1: the windings fill in turn, 25 ms apart from 100 ms, dim; the wordmark only from the flash.
     #[test]
-    #[ignore = "W8CPT-SatRadtel950-Pro has no Ferrite logo (TRADEMARKS.md)"]
+    #[ignore = "W8CPT-SpaceOdyssey950 has no Ferrite logo (TRADEMARKS.md)"]
     fn the_windings_fill_in_turn() {
         let b = info(None, &[]);
         let mut fb = FrameBuffer::new();
@@ -685,7 +694,7 @@ mod tests {
     /// BOOT-18.1: at the flash the logo and the wordmark light together, brighter than the still screen, with a
     /// glow past the ring (where the still screen has the ground); it settles back by [`ANIM_MS`].
     #[test]
-    #[ignore = "W8CPT-SatRadtel950-Pro has no Ferrite logo (TRADEMARKS.md)"]
+    #[ignore = "W8CPT-SpaceOdyssey950 has no Ferrite logo (TRADEMARKS.md)"]
     fn the_flash_lights_logo_and_name_together() {
         let b = info(None, &[]);
         let (mut sfb, mut fb) = (FrameBuffer::new(), FrameBuffer::new());

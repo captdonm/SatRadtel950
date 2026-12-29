@@ -146,7 +146,9 @@ pub(crate) fn group_value(app: &App, channels: u16, dev: &Device, i: usize) -> B
             }
         },
         7 => v.set(if dev.tx_built { b"Ready".as_slice() } else { b"Receive only" }),
-        8 => v.set(VERSION.as_bytes()),
+        8 => {
+            let _ = uwrite!(v, "{} {}", ferrite_core::RELEASE, VERSION); // W8CPT-SpaceOdyssey950: its release first
+        }
         _ => {}
     }
     v

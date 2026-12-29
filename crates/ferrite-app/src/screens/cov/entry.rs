@@ -136,6 +136,7 @@ fn channel_frequency_below_64() {
 /// VFO-26.5, VFO-26.6: hold 8's ▲ makes the amount +, ▼ makes it -, its Shift and TX rows following; hold 7's
 /// editor shows where each choice transmits.
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites and hold 8 GPS (no home-channel or offset-amount shortcut)"]
 fn offset_sign_and_tx_shown() {
     let mut t = T::ready();
     t.tune(14_534_000); // 145.340: the usual shift is down

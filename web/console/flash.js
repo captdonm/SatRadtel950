@@ -1,10 +1,10 @@
-// W8CPT-SatRadtel950-Pro Firmware: the update file (.ffw) checked and installed from the browser, the way
+// W8CPT-SpaceOdyssey950 Firmware: the update file (.ffw) checked and installed from the browser, the way
 // tools/flash.py and tools/ffw.py do it (ported line for line where it matters):
 //   1. the .ffw (format ferrite-update-1, one RT-950 Pro build) read and checked whole: manifest, every file's size
 //      and SHA-256, the MCU image (vectors, model tags, size, build ID), every SPI part's header and target;
 //   2. the MCU image through the stock bootloader (entered with Ferrite's link REBOOT and a probe flood);
 //   3. once Ferrite runs again, the SPI parts over the link (DATA_WRITE erase/program, CRC read back, layout stamp).
-// For a radio that already runs Ferrite (or SatRadtel950) with the same storage layout. A radio on Radtel's own
+// For a radio that already runs Ferrite (or SpaceOdyssey950) with the same storage layout. A radio on Radtel's own
 // firmware, or a change of layout, goes through Ferrite Console, which takes the full backup and moves the data.
 
 import { Link } from "./link.js";
@@ -159,7 +159,7 @@ export async function checkFfw(buf) {
   try { m = JSON.parse(td.decode(entries[0].data)); } catch { throw new Refused(["manifest.json isn't JSON"]); }
   if (m.format === "ferrite-update-2") {
     throw new Refused(["this is a combined Ferrite release (format 2): install it with Ferrite Console. This page "
-      + "installs SatRadtel950 builds (format 1, made by tools/mkbtf.sh tx)."]);
+      + "installs SpaceOdyssey950 builds (format 1, made by tools/mkbtf.sh tx)."]);
   }
   if (m.format !== "ferrite-update-1") throw new Refused([`format ${JSON.stringify(m.format)}: not a Ferrite update file`]);
   const problems = [];
@@ -368,7 +368,7 @@ export async function waitForFerrite(port, seconds, say) {
   const end = Date.now() + seconds * 1000;
   for (;;) {
     const link = new Link(port);
-    try { await link.start("SatRadtel950 installer"); return link; } catch (e) {
+    try { await link.start("SpaceOdyssey950 installer"); return link; } catch (e) {
       if (Date.now() > end) throw new Error(`Ferrite didn't answer on the cable (${e.message}). Once it runs, use "Write the parts again".`);
       say("Waiting for the radio to start…");
       await sleep(2000);

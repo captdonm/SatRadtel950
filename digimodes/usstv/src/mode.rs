@@ -66,7 +66,7 @@ pub struct Mode {
     pub frames: u16,
     /// Image lines given out: `frames`, or `2 * frames` for PD90, or `frames` again for PD120 (its two lines a
     /// frame are averaged into one, 496 into 248). Fewer than `frames` for a mode taller than [`MAX_LINES`]
-    /// (Pasokon's 496, PD290's 308 frames): frames are skipped evenly, one line given for each of `lines` (SatRadtel950).
+    /// (Pasokon's 496, PD290's 308 frames): frames are skipped evenly, one line given for each of `lines` (SpaceOdyssey950).
     pub lines: u16,
     pub layout: Layout,
     /// Sent once before the first frame (Scottie's starting sync).
@@ -97,7 +97,7 @@ const PD90: [Seg; 6] = [Tone(SYNC_HZ, 20_000), Tone(BLACK_HZ, 2080), Scan(Y, 170
 const PD120: [Seg; 6] = [Tone(SYNC_HZ, 20_000), Tone(BLACK_HZ, 2080), Scan(Y, 121_600), Scan(Ry, 121_600), Scan(By, 121_600), Scan(Y2, 121_600)];
 
 
-// SatRadtel950: the other common modes, timings as MMSSTV and QSSTV send them (VIS codes checked against QSSTV's
+// SpaceOdyssey950: the other common modes, timings as MMSSTV and QSSTV send them (VIS codes checked against QSSTV's
 // table, image times within 0.1 % of its).
 const M2: [Seg; 8] = [
     Tone(SYNC_HZ, 4862),
@@ -179,7 +179,7 @@ pub static PASOKON3: Mode = Mode { name: "Pasokon P3", vis: 113, frames: 496, li
 pub static PASOKON5: Mode = Mode { name: "Pasokon P5", vis: 114, frames: 496, lines: 248, layout: Layout::Rgb, lead: &[], even: &P5, odd: &P5 };
 pub static PASOKON7: Mode = Mode { name: "Pasokon P7", vis: 115, frames: 496, lines: 248, layout: Layout::Rgb, lead: &[], even: &P7, odd: &P7 };
 
-/// Every mode, in the order the radio lists them: Ferrite's five first (their places kept), then SatRadtel950's.
+/// Every mode, in the order the radio lists them: Ferrite's five first (their places kept), then SpaceOdyssey950's.
 pub static MODES: [&Mode; 21] = [
     &ROBOT36,
     &MARTIN1,

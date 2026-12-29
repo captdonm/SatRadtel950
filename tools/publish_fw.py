@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put a SatRadtel950 build on the installer page (web/console/update.html): checks it as the page will, copies it
+"""Put a SpaceOdyssey950 build on the installer page (web/console/update.html): checks it as the page will, copies it
 into web/console/firmware/ and lists it first in firmware/releases.json.
 
     tools/mkbtf.sh tx
@@ -40,7 +40,7 @@ def main():
     errs = btf.check_image(img, btf.BOOT_MAX) + btf.ferrite_size_errors(img)
     if errs:
         sys.exit("not published:\n  " + "\n  ".join(errs))
-    name = f"SatRadtel950-{m['version']}-{m['build'].replace('+', 'p')}.ffw"
+    name = f"SpaceOdyssey950-{m['version']}-{m['build'].replace('+', 'p')}.ffw"
     os.makedirs(FW_DIR, exist_ok=True)
     shutil.copyfile(a.file, os.path.join(FW_DIR, name))
     idx = os.path.join(FW_DIR, "releases.json")
@@ -50,7 +50,7 @@ def main():
                    "date": datetime.date.today().isoformat(), "file": name, "notes": a.notes})
     with open(idx, "w") as f:
         json.dump({"releases": rel}, f, indent=1)
-    print(f"published {name}: SatRadtel950 {m['version']} build {m['build']} ({len(p.mcu) // 1024} KB, "
+    print(f"published {name}: SpaceOdyssey950 {m['version']} build {m['build']} ({len(p.mcu) // 1024} KB, "
           f"{len(p.parts)} parts); {len(rel)} build(s) listed in web/console/firmware/releases.json")
 
 

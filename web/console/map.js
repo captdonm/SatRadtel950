@@ -1,4 +1,4 @@
-// SatRadtel950 Console: the map (the checked satellites now, their ground tracks, your station, the radio's GPS and
+// SpaceOdyssey950 Console: the map (the checked satellites now, their ground tracks, your station, the radio's GPS and
 // waypoints) and the next passes over your grid. Orbits by satellite.js (SGP4), the map by Leaflet over an offline
 // world outline (vendor/world.json), so it needs no map server.
 /* global L, satellite */

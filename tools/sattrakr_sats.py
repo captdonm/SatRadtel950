@@ -1,4 +1,4 @@
-"""SatRadtel950: load the radio's satellites from W8CPT-SatTrakR's satellite list and orbit data, over the cable.
+"""SpaceOdyssey950: load the radio's satellites from W8CPT-SatTrakR's satellite list and orbit data, over the cable.
 
     python3 tools/sattrakr_sats.py show                  # what would be sent, no radio needed
     python3 tools/sattrakr_sats.py send [PORT]           # back up the radio's satellites, then send the new list
@@ -346,7 +346,7 @@ def fetch(src, what):
     if os.path.exists(src):
         with open(src, encoding="utf-8") as f:
             return f.read()
-    req = urllib.request.Request(src, headers={"User-Agent": "SatRadtel950 sattrakr_sats.py (W8CPT)"})
+    req = urllib.request.Request(src, headers={"User-Agent": "SpaceOdyssey950 sattrakr_sats.py (W8CPT)"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode("utf-8", "replace")
 
@@ -472,7 +472,7 @@ def main():
             sys.exit("restore FILE [PORT]")
         data = open(a.args[0], "rb").read()
         if data[:8] != b"SRSATS1\0":
-            sys.exit(f"{a.args[0]}: not a SatRadtel950 satellite backup")
+            sys.exit(f"{a.args[0]}: not a SpaceOdyssey950 satellite backup")
         n, li = struct.unpack("<HH", data[8:12])
         inf, p, recs = data[12:12 + li], 12 + li, []
         for _ in range(n):

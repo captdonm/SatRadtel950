@@ -839,7 +839,7 @@ fn owner_card_from_setup_to_boot() {
     } else {
         assert_eq!(count_px(&fb, 22, 34, |c| c != BG), 0, "the logo screen: nothing at the top");
     }
-    // W8CPT-SatRadtel950-Pro: no Ferrite logo there (TRADEMARKS.md); its name is lower down
+    // W8CPT-SpaceOdyssey950: no Ferrite logo there (TRADEMARKS.md); its name is lower down
     assert!(count_px(&fb, 40, 300, |c| c != BG) > 500, "the name screen");
 }
 

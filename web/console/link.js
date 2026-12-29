@@ -1,4 +1,4 @@
-// SatRadtel950 Console: the Ferrite link (as tools/ferrite_link.py speaks it) over Web Serial or any byte port.
+// SpaceOdyssey950 Console: the Ferrite link (as tools/ferrite_link.py speaks it) over Web Serial or any byte port.
 // Frames: [type, seq, payload, crc16] COBS-coded, each ended by 0x00. No compression, one request at a time.
 
 export const HELLO = 0x01, READ = 0x10, READ_MANY = 0x17, WRITE_MANY = 0x18;
@@ -63,7 +63,7 @@ export class Link {
     this.sentAt = 0;
   }
 
-  async start(name = "SatRadtel950 Console") {
+  async start(name = "SpaceOdyssey950 Console") {
     await this.port.write(Uint8Array.of(0x03)); // closes the radio's terminal if it has the cable (TERM-2)
     await sleep(300);
     await this.port.read(50);

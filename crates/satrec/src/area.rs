@@ -1,11 +1,11 @@
-//! Where recordings live: the SPI flash regions SatRadtel950 gives up, joined end to end into one space so a
+//! Where recordings live: the SPI flash regions SpaceOdyssey950 gives up, joined end to end into one space so a
 //! recording can run from one region into the next. Every extent is whole sectors and inside
 //! `layout::WRITABLE`; none touches factory calibration, the stock bootloader's fonts, the scratch ring or the update
 //! area.
 //!
 //! Phase 1 takes only regions no record format or Ferrite Console write uses on this build: nothing Console writes
 //! (channels, waypoints, APRS lists, the event log) changes meaning, so the stock Console still installs and backs
-//! up the radio safely. Phase 2 (with SatRadtel950's own Console) adds the trimmed channels, waypoints, heard list
+//! up the radio safely. Phase 2 (with SpaceOdyssey950's own Console) adds the trimmed channels, waypoints, heard list
 //! and event log, the airline table and the dictionary's spare room.
 
 use core::ops::Range;

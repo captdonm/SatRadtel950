@@ -659,6 +659,7 @@ fn counter_range_and_hold() {
 
 /// HOME-8: hold 0 puts the active slot on the home channel at the long press; the toast names the channel.
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites and hold 8 GPS (no home-channel or offset-amount shortcut)"]
 fn hold_0_home_channel_toast() {
     let mut t = T::new();
     let s = store();
@@ -1114,6 +1115,7 @@ fn side2_held_alone_is_the_counter() {
 
 /// KEY-11, VFO-26.3, VFO-26.4: hold 7 opens the shift's options and hold 8 the amount entry, on a VFO and a channel alike.
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites and hold 8 GPS (no home-channel or offset-amount shortcut)"]
 fn shift_and_offset_open_their_editors() {
     use crate::screens::entry::EntryFor;
     let mut t = T::new();
@@ -1133,6 +1135,7 @@ fn shift_and_offset_open_their_editors() {
 
 /// VFO-26.2, VFO-26.3: hold 8 types the amount; the direction stays; + and - keep it; from simplex the band's again.
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites and hold 8 GPS (no home-channel or offset-amount shortcut)"]
 fn hold_8_types_the_offset_amount() {
     let mut t = ready();
     tune(&mut t, 14_534_000);

@@ -737,7 +737,7 @@ mod tests {
             for s in m.even.iter().chain(m.odd) {
                 if let Seg::Scan(_, us) = *s {
                     let n = us as f32 * 1.015 * 0.024 / WIDTH as f32;
-                    // SatRadtel950's slower modes (PD160 and up, Scottie DX, Martin M2, Pasokon...) have more: their
+                    // SpaceOdyssey950's slower modes (PD160 and up, Scottie DX, Martin M2, Pasokon...) have more: their
                     // pixel is the mean of its first 15 samples, as Acc says, and the roundtrip tests decode them.
                     if !["Robot 36", "Martin M1", "Scottie S1", "PD90", "PD120"].contains(&m.name) {
                         continue;

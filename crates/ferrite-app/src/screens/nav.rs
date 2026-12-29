@@ -603,15 +603,18 @@ pub fn hold_digit(app: &mut App, d: u8, store: &impl ChannelStore) {
 
 /// The ten fixed shortcuts (KEY-11), run at the long press. 2-9 follow stock's factory defaults
 /// (TX power, squelch, dual standby, CTCSS/DCS, step, shift direction, offset, zone); 0 and 1 are Ferrite's.
-pub fn shortcut(app: &mut App, d: u8, store: &impl ChannelStore) {
+pub fn shortcut(app: &mut App, d: u8, _store: &impl ChannelStore) {
     let on_ch = app.slot(app.active).on_channel();
     // Channel-only mode (PIN-5): shortcuts that change a value are refused; those that open a view still work.
     // Copy (9) is refused too: it saves a channel or leaves the channel for the VFO.
-    if app.set.chan_only && matches!(d, 0 | 2..=9) {
+    // W8CPT-SpaceOdyssey950: 0 and 8 open views (satellites, GPS position), so they work there too.
+    if app.set.chan_only && matches!(d, 2..=7 | 9) {
         return app.show_toast(b"Channel-only", b"hold # to leave", false);
     }
     match d {
-        0 => home_channel(app, store),
+        // W8CPT-SpaceOdyssey950: hold 0 the satellite passes (MENU 0 3 6), hold 8 the GPS position (MENU 0 6 2),
+        // in place of Ferrite's home channel and offset amount (W8CPT's choice, Dec 29, 2026).
+        0 => app.open(Dest::Satellites),
         1 => app.open(Dest::BandScope), // SCOPE-1
         // HOME-4.2: where PTT can't transmit, hold 2 says why instead of changing a power that isn't used
         2 => match super::transmit::tx_block(app, app.active) {
@@ -630,7 +633,7 @@ pub fn shortcut(app: &mut App, d: u8, store: &impl ChannelStore) {
         // VFO-26 (KEY-11): 7 the shift's options (simplex, +, -, split; open until OK or BACK), 8 the offset's
         // amount, typed; on a VFO and a channel alike (a channel through its rules, saved, EDIT-4).
         7 => app.open(Dest::Value(Item::Offset)),
-        8 => offset_amount(app),
+        8 => app.open(Dest::GpsPosition),
         // KEY-23: copy, one idea both ways. On a channel "Copy to VFO?" (VFO-23), on a VFO the save form (VFO-9).
         9 if on_ch => super::confirm::ask(app, super::confirm::Ask::CopyToVfo),
         _ => app.open(Dest::SaveChannel),
@@ -638,12 +641,14 @@ pub fn shortcut(app: &mut App, d: u8, store: &impl ChannelStore) {
 }
 
 /// Hold 8 (VFO-26): the offset amount typed, from empty (its Now row shows the slot's).
+#[allow(dead_code)] // W8CPT-SpaceOdyssey950: hold 8 is GPS now
 pub(crate) fn offset_amount(app: &mut App) {
     app.open(Dest::Entry(0));
     app.screen = Screen::Entry(super::entry::Entry::new(super::entry::EntryFor::OffsetAmount, None));
 }
 
 /// Hold 0: the active slot to the home channel, in channel mode, from VFO or any zone (CHAN-19, CHAN-20).
+#[allow(dead_code)] // W8CPT-SpaceOdyssey950: hold 0 is Satellites now
 fn home_channel(app: &mut App, store: &impl ChannelStore) {
     match app.set.home_ch.and_then(|n| store.by_num(n)) {
         Some((c, _)) if c.hf_mode_only() => super::hf::recall(app, &c), // CHAN-26

@@ -1253,7 +1253,8 @@ pub(crate) fn wired(app: &App, dev: &Device, p: &[u8], b: &mut Buf<24>) -> Optio
             false
         }
         [9, 8] => {
-            b.set(VERSION.as_bytes());
+            // W8CPT-SpaceOdyssey950: its release first ("R1 v0.9.19")
+            let _ = ufmt::uwrite!(b, "{} {}", ferrite_core::RELEASE, VERSION);
             false
         }
         [3, 1, 3] => {

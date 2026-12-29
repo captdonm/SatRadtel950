@@ -705,7 +705,7 @@ fn every_value_of_every_setting_1() {
 // ---- nothing left out ----
 
 /// What the walk's keys don't reach, each with why. An entry that is reached after all fails the test: shrink this list.
-const NOT_REACHED: &[(&str, &str)] = &[];
+const NOT_REACHED: &[(&str, &str)] = &[("Entry OffsetAmount", "W8CPT-SpaceOdyssey950: hold 8 opens GPS")];
 
 /// The source's files without comments, tests left out.
 fn source(dir: &std::path::Path, out: &mut Vec<String>) {
