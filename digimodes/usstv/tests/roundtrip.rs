@@ -417,9 +417,7 @@ fn keeps_going_after_a_slip() {
 /// (SSTV-2.5) counts its frames from the first sync it finds, so it is held to the lines and the wait only.
 #[test]
 fn keeps_going_after_a_slip_in_its_first_lines() {
-    // SpaceOdyssey950: Ferrite's own five modes here. Its added modes (PD50, Robot 24 and 72, Wraase SC2, Pasokon P5
-    // and P7) don't yet all come back from a 5 ms gap in their first lines: to do (W8CPT-SpaceOdyssey950 plan).
-    for &m in MODES.iter().filter(|m| ["Robot 36", "Martin M1", "Scottie S1", "PD90", "PD120"].contains(&m.name)) {
+    for &m in MODES.iter() {
         for vis in [true, false] {
             let per = (m.frame_us() as u64 * 24_000 / 1_000_000) as usize;
             let audio = air(m, 24_000, 300.0, vis);
@@ -546,4 +544,5 @@ fn a_hold_is_quiet_then_the_header_untouched() {
         }
     }
 }
+
 
