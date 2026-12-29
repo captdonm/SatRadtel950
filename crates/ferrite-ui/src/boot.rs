@@ -33,7 +33,7 @@ pub const SHORT_NAME: &[u8] = b"ODYSSEY950";
 const ODY_GREEN: u16 = 0x3EF0; // #3DDC84, SatTrakR's green
 const ODY_BLUE: u16 = 0x547F;
 /// Stars, the satellite's body and the HT, in the logo's 120-unit box (tools/odyssey_logo.py's STARS, SAT_BODY, HT).
-const ODY_STARS: [(i32, i32); 13] = [(8, 10), (24, 28), (58, 8), (72, 22), (10, 46), (66, 50), (110, 58), (100, 84), (14, 100), (86, 10), (36, 12), (62, 92), (90, 104)];
+const ODY_STARS: [(i32, i32); 13] = [(8, 10), (24, 28), (58, 8), (72, 22), (10, 46), (60, 38), (110, 58), (100, 84), (14, 100), (86, 10), (36, 12), (62, 92), (90, 104)];
 const ODY_SAT: (i32, i32, i32, i32) = (96, 12, 10, 10);
 const ODY_HT: (i32, i32, i32, i32) = (12, 64, 9, 18);
 
@@ -46,7 +46,7 @@ fn odyssey_logo(lcd: &mut dyn Panel) {
         lcd.fill(x0 + x * 112 / 120, y0 + y * 112 / 120, 2, 2, TEXT);
     }
     let (x, y, w, h) = ODY_SAT;
-    lcd.fill(x0 + x * 112 / 120, y0 + y * 112 / 120, w * 112 / 120, h * 112 / 120, TEXT);
+    lcd.fill(x0 + x * 112 / 120, y0 + y * 112 / 120, w * 112 / 120, h * 112 / 120 - 1, TEXT);
     let (x, y, w, h) = (x0 + s(ODY_HT.0), y0 + s(ODY_HT.1), s(ODY_HT.2), s(ODY_HT.3));
     lcd.fill(x + w / 2 - 1, y - 7, 1, 7, SUB); // its antenna
     lcd.fill(x + w / 2, y - 7, 1, 7, 0x2945);
@@ -64,7 +64,13 @@ fn draw_name(lcd: &mut dyn Panel) {
 /// The line under the name: who, the release, and the Ferrite it is built from ("W8CPT R1 · from Ferrite
 /// v0.9.19"). About says "Unofficial" (SELF-5.1).
 fn edition_line<'a>(buf: &'a mut Buf<48>, version: &str) -> &'a [u8] {
-    v!(buf, "W8CPT {} \u{b7} from Ferrite {}", ferrite_core::RELEASE, version)
+    // a long version (a developer's build) drops the "from Ferrite" words rather than being cut
+    let long = text4_width(v!(buf, "W8CPT {} \u{b7} from Ferrite {}", ferrite_core::RELEASE, version), &BODY) > W - 16;
+    if long {
+        v!(buf, "W8CPT {} \u{b7} Ferrite {}", ferrite_core::RELEASE, version)
+    } else {
+        v!(buf, "W8CPT {} \u{b7} from Ferrite {}", ferrite_core::RELEASE, version)
+    }
 }
 
 /// BOOT-9, SELF-3: the line naming a check that is still running after half a second (no "…" after it: the text

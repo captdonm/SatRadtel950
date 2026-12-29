@@ -12,7 +12,7 @@ SIZE = 112
 
 
 # Stars and the satellite's body are drawn white by the firmware (boot.rs STARS, SAT_BODY), over the two masks.
-STARS = [(8, 10), (24, 28), (58, 8), (72, 22), (10, 46), (66, 50), (110, 58), (100, 84), (14, 100), (86, 10),
+STARS = [(8, 10), (24, 28), (58, 8), (72, 22), (10, 46), (60, 38), (110, 58), (100, 84), (14, 100), (86, 10),
          (36, 12), (62, 92), (90, 104)]
 SAT_BODY = (96, 12, 10, 10)   # x, y, w, h in the 120 box
 HT = (12, 64, 9, 18)          # the HT held out in his left hand: x, y, w, h in the 120 box
@@ -24,8 +24,13 @@ def body(d, n):
     P = lambda x, y: (x * k, y * k)
     def line(a, b, w):
         d.line([P(*a), P(*b)], fill=255, width=max(1, int(w * k)))
-    d.ellipse([P(31, 61), P(41, 71)], fill=255)      # head
-    line((36, 71), (36, 94), 6)                      # body
+    # an alien's head: wide at the top, narrowing to a pointed chin, with two big slanted eyes (cut out: the
+    # boot screen's dark ground shows through them)
+    d.polygon([P(36, 72), P(30.5, 66.5), P(29.5, 61), P(31.5, 56.5), P(36, 54.5), P(40.5, 56.5), P(42.5, 61),
+               P(41.5, 66.5)], fill=255)
+    d.polygon([P(30.8, 59.6), P(33.6, 60.2), P(35.3, 62.4), P(35.0, 65.0), P(32.4, 64.0), P(30.9, 61.8)], fill=0)
+    d.polygon([P(41.2, 59.6), P(38.4, 60.2), P(36.7, 62.4), P(37.0, 65.0), P(39.6, 64.0), P(41.1, 61.8)], fill=0)
+    line((36, 72), (36, 94), 6)                      # body
     line((36, 93), (30, 114), 5)                     # legs
     line((36, 93), (42, 114), 5)
     line((36, 76), (22, 74), 4)                      # left arm, out to the HT
