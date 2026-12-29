@@ -117,7 +117,7 @@ const VERSION_LABEL: &str = if ferrite_core::OFFICIAL { "Version" } else { "Unof
 const ABOUT: [InfoRow; 9] = [
     // SELF-5: version and build (the git commit; "+" built from uncommitted changes); SELF-5.1: amber when unofficial.
     (VERSION_LABEL, |_, b| {
-        let _ = uwrite!(b, "{} {}", VERSION, ferrite_core::build());
+        let _ = uwrite!(b, "{} {} {}", ferrite_core::RELEASE, VERSION, ferrite_core::build()); // W8CPT-SatRadtel950-Pro: its release first
         if ferrite_core::OFFICIAL { TEXT } else { AMBER }
     }),
     ("MCU", |Ctx { dev: d, .. }, b| {

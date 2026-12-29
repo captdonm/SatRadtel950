@@ -106,6 +106,13 @@ pub mod xb;
 /// Shown on the boot screen and in the link's hello.
 pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
+/// W8CPT-SatRadtel950-Pro: this build's own name (Ferrite's TRADEMARKS.md: a changed build has its own name and says
+/// it is unofficial and built from Ferrite, with no Ferrite logo). [`VERSION`] stays Ferrite's, so Ferrite Console
+/// still knows the radio for backups.
+pub const EDITION: &str = "W8CPT-SatRadtel950-Pro";
+/// Its release: one up for every release W8CPT publishes (R1, R2, ...), whatever Ferrite it is built on.
+pub const RELEASE: &str = "R1";
+
 /// The build (SELF-5): the git commit, short, "+" when built from uncommitted changes (build.rs).
 pub const BUILD: &str = env!("FERRITE_BUILD");
 

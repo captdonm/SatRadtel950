@@ -20,6 +20,17 @@ use crate::text::Buf;
 use crate::v;
 use crate::widgets::{fit, hint_bar, HINT_Y, SHORT};
 
+/// W8CPT-SatRadtel950-Pro: the boot screen's name in place of Ferrite's wordmark and logo (TRADEMARKS.md), and the
+/// short name on the owner card's bottom line.
+pub const WORDMARK: &[u8] = b"SatRadtel950";
+pub const SHORT_NAME: &[u8] = b"SATRADTEL950";
+
+/// The line under the name: who, the release, and the Ferrite it is built from ("W8CPT R1 · from Ferrite
+/// v0.9.19"). About says "Unofficial" (SELF-5.1).
+fn edition_line<'a>(buf: &'a mut Buf<48>, version: &str) -> &'a [u8] {
+    v!(buf, "W8CPT {} \u{b7} from Ferrite {}", ferrite_core::RELEASE, version)
+}
+
 /// BOOT-9, SELF-3: the line naming a check that is still running after half a second (no "…" after it: the text
 /// fonts have none, a "?" showed).
 pub fn check_note<const N: usize>(b: &mut Buf<N>, label: &str) {
@@ -206,6 +217,13 @@ fn flash(t: u32) -> u32 {
 /// `bootanim`'s.
 #[inline(never)]
 fn anim(lcd: &mut dyn Panel, t: u32) {
+    // W8CPT-SatRadtel950-Pro: no Ferrite logo or animated wordmark (TRADEMARKS.md): its own name at the flash.
+    if t >= FLASH_AT {
+        lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
+    }
+    if true {
+        return;
+    }
     let t = t.min(ANIM_MS);
     let bg = map_bg(BG);
     let (ring, wind, hi) = (ink_on(map(SUB), bg), ink_on(map(BLUE), bg), ink_on(map(TEXT), bg));
@@ -254,7 +272,7 @@ fn anim(lcd: &mut dyn Panel, t: u32) {
 /// (UPD-23); the wordmark alone otherwise.
 #[inline(never)]
 fn still_logo(lcd: &mut dyn Panel) {
-    if crate::logo::present() {
+    if false && crate::logo::present() { // W8CPT-SatRadtel950-Pro: no Ferrite logo (TRADEMARKS.md)
         let bg = map_bg(BG);
         let (ring, wind) = (ink_on(map(SUB), bg), ink_on(map(BLUE), bg));
         bootanim::logo(lcd, LOGO_X, LOGO_Y, &Logo { bg, ring, wind: [(wind, 15); WINDINGS], halo: [bg; 16], peak: 0 });
@@ -278,9 +296,10 @@ fn paint_at(lcd: &mut impl Panel, b: &BootInfo, full: bool, t: Option<u32>) {
             anim(lcd, t);
         } else {
             still_logo(lcd);
-            lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, b"FERRITE", &WORD_40, TEXT, BG);
+            lcd.text4_aligned(W / 2, NAME_BASE, Align::Center, WORDMARK, &NAME_26, TEXT, BG);
         }
-        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, b.version.as_bytes(), &BODY, SUB, BG);
+        let mut ed = Buf::<48>::new();
+        lcd.text4_aligned(W / 2, VER_BASE, Align::Center, fit(edition_line(&mut ed, b.version), &BODY, W - 8), &BODY, SUB, BG);
         if let Some(l) = b.line {
             lcd.text4_aligned(W / 2, LINE_BASE, Align::Center, crate::widgets::fit_name(l, &TITLE, COL), &TITLE, TEXT, BG);
         }
@@ -306,14 +325,14 @@ fn card(lcd: &mut impl Panel, b: &BootInfo, o: &Owner, done: i32, n: i32, full: 
         card_static(lcd, b, o);
     }
     // The bottom line: wordmark and version, the self-test on the right (the version gives way); the bar.
-    let x = 12 + crate::gfx::text4_width(b"FERRITE", &BODY_B);
+    let x = 12 + crate::gfx::text4_width(SHORT_NAME, &BODY_B);
     // A slow step's note on the right (the version gives way); nothing while the start-up is quick (decision 215).
     let _ = (done, n);
     let status: &[u8] = b.note.unwrap_or(b"");
     let right = W - 12 - crate::gfx::text4_width(status, &BODY);
     // (Ferrite XL: the wordmark gives way too while a note doesn't fit beside it, "Checking BK4829 VHF")
     if NOTE_OVER {
-        crate::widgets::field(lcd, 12, x - 6, HINT_Y - 35, HINT_Y - 19, HINT_Y - 23, if right < x + 8 { b"" } else { b"FERRITE" }, const { &crate::widgets::st(&BODY_B, TEXT, BG, Align::Left) });
+        crate::widgets::field(lcd, 12, x - 6, HINT_Y - 35, HINT_Y - 19, HINT_Y - 23, if right < x + 8 { b"" } else { SHORT_NAME }, const { &crate::widgets::st(&BODY_B, TEXT, BG, Align::Left) });
     }
     let version = if crate::gfx::text4_width(b.version.as_bytes(), &BODY) <= right - x - 8 { b.version.as_bytes() } else { b"" }; // whole or not
     crate::widgets::field(lcd, x + 6, W - 18 - x, HINT_Y - 35, HINT_Y - 19, HINT_Y - 23, version, const { &crate::widgets::st(&BODY, SUB, BG, Align::Left) });
@@ -362,7 +381,7 @@ fn card_static(lcd: &mut impl Panel, b: &BootInfo, o: &Owner) {
         }
     }
     if !NOTE_OVER {
-        lcd.text4(12, HINT_Y - 23, b"FERRITE", &BODY_B, TEXT, BG);
+        lcd.text4(12, HINT_Y - 23, SHORT_NAME, &BODY_B, TEXT, BG);
     }
     // (Ferrite XL's bar has no room for both)
     let hints = [("Any key", "skip"), ("", "Set in Console")];
@@ -385,6 +404,15 @@ mod tests {
     /// BOOT-9 (#672): on every screen size the logo screen's lines don't cover each other: adding the line under
     /// the version (a callsign with descenders' room) and a status note changes only pixels that were the ground,
     /// so the wordmark, the version and the line each show whole (the RM-08's line box once hid half the version).
+    /// W8CPT-SatRadtel950-Pro: its name and the release line fit the screen whole.
+    #[test]
+    fn edition_fits() {
+        assert!(text4_width(WORDMARK, &NAME_26) <= W - 16, "name {}", text4_width(WORDMARK, &NAME_26));
+        let mut b = Buf::<48>::new();
+        let l = edition_line(&mut b, "v0.9.19");
+        assert!(text4_width(l, &BODY) <= W - 8, "line {}", text4_width(l, &BODY));
+    }
+
     #[test]
     fn the_logo_screens_lines_show_whole() {
         let ok = [Check { label: "Flash", value: "", state: State::Ok }];
@@ -440,7 +468,8 @@ mod tests {
         draw(&mut fb, &b);
         assert!(count(&fb, STATUS.0, STATUS.1, RED) > 50, "the check's line in red");
         assert!((H - 22..H).flat_map(|y| (0..W).map(move |x| (x, y))).any(|(x, y)| fb.at(x, y) != BG), "any key: continue");
-        assert!(count(&fb, LOGO_Y, LOGO_Y + 112, BLUE) > 100, "the logo");
+        // W8CPT-SatRadtel950-Pro: no Ferrite logo (TRADEMARKS.md), its name instead
+        assert!(count(&fb, LOGO_Y, LOGO_Y + 112, BLUE) == 0, "no Ferrite logo");
     }
 
     /// BOOT-9.1: with every check fine, the logo screen's foot says "Press # for help" (a line of text there).
@@ -630,6 +659,7 @@ mod tests {
 
     /// BOOT-18.1: the windings fill in turn, 25 ms apart from 100 ms, dim; the wordmark only from the flash.
     #[test]
+    #[ignore = "W8CPT-SatRadtel950-Pro has no Ferrite logo (TRADEMARKS.md)"]
     fn the_windings_fill_in_turn() {
         let b = info(None, &[]);
         let mut fb = FrameBuffer::new();
@@ -655,6 +685,7 @@ mod tests {
     /// BOOT-18.1: at the flash the logo and the wordmark light together, brighter than the still screen, with a
     /// glow past the ring (where the still screen has the ground); it settles back by [`ANIM_MS`].
     #[test]
+    #[ignore = "W8CPT-SatRadtel950-Pro has no Ferrite logo (TRADEMARKS.md)"]
     fn the_flash_lights_logo_and_name_together() {
         let b = info(None, &[]);
         let (mut sfb, mut fb) = (FrameBuffer::new(), FrameBuffer::new());
