@@ -77,16 +77,25 @@
     <audio id="player" controls hidden></audio>
     <div class="row"><button class="ghost" id="reload">Read the list again</button></div>
   </section>
+  <section class="card" style="margin-top:16px" id="picCard" hidden>
+    <h2>3 · SSTV pictures</h2>
+    <div class="dim">The radio keeps the last four pictures it received (R15). Each takes about 10 seconds over the cable, a few minutes over Bluetooth.</div>
+    <table><thead><tr><th>Mode</th><th>When (your time)</th><th>Frequency</th><th></th></tr></thead><tbody id="pics"></tbody></table>
+    <progress id="picProg" value="0" max="1" hidden></progress>
+    <canvas id="picView" width="320" height="256" style="display:none;max-width:100%;image-rendering:pixelated;border:1px solid #333;margin-top:8px"></canvas>
+    <div class="row"><button class="ghost" id="picReload">Read the pictures again</button></div>
+  </section>
   <div class="foot"><a href="https://github.com/captdonm/SatRadtel950/issues" target="_blank" rel="noopener">Report a problem</a></div>
 </main>
 
 <script type="module">
 import { Link, serialPort, bluetoothPort } from "./link.js";
 import * as R from "./recordings.js";
+import * as P from "./pictures.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const st = { port: null, link: null, read: null, items: [], busy: false, cache: new Map() };
+const st = { port: null, link: null, read: null, items: [], busy: false, cache: new Map(), pics: [], picCache: new Map() };
 const say = (t, cls = "") => { $("msg").className = "msg " + cls; $("msg").textContent = t; };
 const mmss = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
@@ -100,6 +109,7 @@ async function connect(how = "cable") {
     $("state").textContent = `Connected: ${v}`;
     st.read = R.linkReader(st.link);
     await list();
+    await pics();
   } catch (e) {
     say(`Couldn't connect: ${e.message}`, "bad");
     try { await st.port?.close(); } catch { /* closed */ }
@@ -175,6 +185,70 @@ $("rows").addEventListener("click", async (ev) => {
     st.busy = false;
   }
 });
+// R15: the SSTV pictures the radio kept
+async function pics() {
+  if (st.busy) return;
+  st.busy = true;
+  try {
+    st.pics = await P.list(st.read);
+    st.picCache.clear();
+    $("picCard").hidden = false;
+    $("pics").innerHTML = st.pics.length ? st.pics.map((p, i) => `<tr>
+        <td>${esc(p.mode)}${p.complete ? "" : ' <span class="warnt">(incomplete)</span>'}</td>
+        <td>${p.utc ? esc(new Date(p.utc * 1000).toLocaleString()) : '<span class="dim">no clock</span>'}</td>
+        <td>${p.freq ? (p.freq / 100000).toFixed(3) : ""}</td>
+        <td><button data-view="${i}">View</button><button class="ghost" data-png="${i}">Save PNG</button></td></tr>`).join("")
+      : '<tr><td colspan="4" class="dim">No SSTV pictures on the radio.</td></tr>';
+  } catch (e) {
+    say(`Reading the pictures failed: ${e.message}`, "bad");
+  } finally {
+    st.busy = false;
+  }
+}
+
+async function picCanvas(i) {
+  const p = st.pics[i];
+  const c = $("picView");
+  if (!st.picCache.has(i)) {
+    $("picProg").hidden = false;
+    const t0 = Date.now();
+    const rgba = await P.pixels(st.read, p, (d, n) => {
+      $("picProg").value = d / n;
+      const left = Math.round((Date.now() - t0) / d * (n - d) / 1000);
+      say(`Reading the ${p.mode} picture… ${Math.round(100 * d / n)} % (about ${left} s left)`);
+    });
+    $("picProg").hidden = true;
+    st.picCache.set(i, rgba);
+  }
+  c.height = p.lines;
+  c.getContext("2d").putImageData(new ImageData(st.picCache.get(i), P.WIDTH, p.lines), 0, 0);
+  c.style.display = "block";
+  return c;
+}
+
+$("pics").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b || st.busy) return;
+  st.busy = true;
+  try {
+    const i = Number(b.dataset.view ?? b.dataset.png);
+    const c = await picCanvas(i);
+    if (b.dataset.png !== undefined) {
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = P.fileName(st.pics[i]); a.click();
+      say(`Saved ${a.download} (your Downloads folder).`, "ok");
+    } else {
+      say(`${st.pics[i].mode} picture.`, "ok");
+    }
+  } catch (e) {
+    $("picProg").hidden = true;
+    say(`Reading the picture failed: ${e.message}`, "bad");
+  } finally {
+    st.busy = false;
+  }
+});
+$("picReload").addEventListener("click", pics);
 $("connect").addEventListener("click", () => connect("cable"));
 $("connectBt").addEventListener("click", () => connect("bt"));
 $("reload").addEventListener("click", list);

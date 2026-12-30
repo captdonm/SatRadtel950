@@ -1008,6 +1008,8 @@ fn sat_sstv_picture_lands_in_the_store() {
         t.app.sstv_event(if let Event::Line(y, _) = *e { Event::Line(y, sstv::ROW_RING.put(&px).unwrap()) } else { *e }, &st);
     }
     assert!(t.app.sstv.rx.is_some());
+    t.wait(50);
+    t.tap(Key::Exit); // R15: the picture page opened by itself: BACK to the pass page, then the list
     t.tap(Key::Exit);
     t.wait(200);
     t.app.sstv_sat_tick(&st);
@@ -1057,8 +1059,8 @@ fn sat_sstv_picture_shows_as_it_comes_in() {
     let (dev, live) = (ferrite_core::msg::Device::default(), LiveAll::default());
     let pass = (0..).map_while(|i| crate::uistate::line(&t.app, &st, &dev, &live, i, &mut l).then(|| std::string::String::from_utf8_lossy(l.as_bytes()).into_owned())).find(|x| x.starts_with("pass ")).expect("the pass line");
     assert!(pass.ends_with(" rx=\"Scottie S1\" rx_lines=120"), "the readback says so: {pass}");
-    t.tap(Key::Hash);
-    assert_eq!(id(&t), "SatPicture");
+    t.wait(50);
+    assert_eq!(id(&t), "SatPicture", "R15: the picture page opens by itself as a picture comes in");
     t.wait(1100);
     t.app.render(&mut fb, &t.live, &dev, &st);
     let (x, y) = (ferrite_ui::panel::W / 3, |line: i32| 26 + line / 2);
@@ -1074,6 +1076,8 @@ fn sat_sstv_picture_shows_as_it_comes_in() {
     assert_eq!((id(&t), t.app.sat_cur().unwrap().3), ("SatPicture", tp), "no trim or transponder changed unseen");
     t.tap(Key::Exit);
     assert_eq!(id(&t), "SatPass", "BACK: the pass, not the list");
+    t.wait(50);
+    assert_eq!(id(&t), "SatPass", "R15: opened by itself once a picture: BACK stays on the pass");
     t.tap(Key::Digit(0));
     t.render(&mut fb);
     t.tap(Key::Hash);

@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R15",
+   "version": "0.9.19",
+   "build": "2b803d2+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R15.ffw",
+   "notes": "The last 4 SSTV pictures are kept (5 received slots) | The picture page opens by itself on the pass page | SSTV pictures on the Recordings page: view and save as PNG | No SSTV send; voice recording about 5 minutes | Before installing: delete all recordings (Recorded, star twice)"
+  },
+  {
    "release": "R14",
    "version": "0.9.19",
    "build": "ba27ac8+",

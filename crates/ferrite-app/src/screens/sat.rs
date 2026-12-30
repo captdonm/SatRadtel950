@@ -516,6 +516,16 @@ impl View for SatScr {
             }
         }
         app.sat_squelch_auto(self.on_pass()); // W8CPT-SpaceOdyssey950 (R12)
+        // R15: an SSTV picture starting on the pass page opens its picture page by itself (as # does), once a picture
+        if receiving(app).is_none() {
+            app.sat.pic_shown = false;
+        } else if self.page == PASS && !app.sat.pic_shown {
+            app.sat.pic_shown = true;
+            if let Screen::Sat(m) = &mut app.screen {
+                m.page = PIC;
+            }
+            return;
+        }
         let keyed = app.radio.keyed == Some(SAT_SLOT);
         if keyed {
             // the Radio task refused (calibration, read-back, battery under load)

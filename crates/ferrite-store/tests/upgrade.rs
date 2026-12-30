@@ -37,7 +37,8 @@ const ON_PURPOSE: [(Version, &str, Option<&str>, &str); 4] = [
     ((0, 9, 4), "settings.sq_chip", None, "the 0 9 5 of before 0.9.5: Software squelch is everyone's default since (SQL-18)"),
     ((0, 9, 12), "settings.term_colour", None, "Terminal colour went with the VT100 terminal (decision 570)"),
     ((0, 9, 13), "heard.", None, "a stored station keeps its symbol: Heard is cleared once (APRS-3.3, 0.9.14's notes, ferrite#593)"),
-    ((0, 9, 11), "pictures.1.", None, "slot 1 is a second picture to send, one received is kept (decision 558)"),
+    // (W8CPT-SpaceOdyssey950 R15: decision 558's slot 1 is a received one again, so its old pictures are kept)
+    ((0, 9, 19), "pictures.0.", None, "W8CPT-SpaceOdyssey950 R15: every slot a received one; a picture to send reads as empty"),
 ];
 
 /// Settings that were a bool and hold a number since: an older release's off and on are 0 and 1 (its byte is the same).

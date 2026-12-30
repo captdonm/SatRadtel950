@@ -2994,6 +2994,7 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     }
 
     fn picture_write(&self, w: DataWrite) -> bool {
+        // (R15: a picture to send Console writes reads as an empty slot, written over by the next received one)
         self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::Pic(w))
     }
 

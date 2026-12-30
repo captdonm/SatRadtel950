@@ -102,7 +102,7 @@ pub fn headers(st: &impl ChannelStore) -> [Option<Header>; SLOTS as usize] {
 /// What ◀▶ step through (SSTV-3): the received pictures newest first, then the pictures to send (an empty send
 /// slot left out; slot 0 alone, empty, when neither holds one, to say where they come from), then the test card.
 pub fn views(hs: &[Option<Header>; SLOTS as usize], out: &mut [u8; SLOTS as usize + 1]) -> usize {
-    let mut rx: [(u32, u8); 4] = [(0, 0); 4];
+    let mut rx: [(u32, u8); SLOTS as usize] = [(0, 0); SLOTS as usize]; // R15: five received slots
     let mut n = 0;
     for s in sstv::FIRST_RX..SLOTS {
         if let Some(h) = hs[s as usize] {
@@ -123,7 +123,8 @@ pub fn views(hs: &[Option<Header>; SLOTS as usize], out: &mut [u8; SLOTS as usiz
             k += 1;
         }
     }
-    if k == first {
+    // (R15: no send slots, so no placeholder for them: with nothing received the test card alone, as Ferrite opens on)
+    if k == first && sstv::FIRST_RX > 0 {
         out[k] = 0;
         k += 1;
     }

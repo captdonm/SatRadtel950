@@ -6,8 +6,11 @@ use crate::layout::SSTV;
 
 /// Slots, and the first received one (decisions 404 and 558: two to send, two received, past the
 /// bootloader's fonts).
-pub const SLOTS: u8 = 4;
-pub const FIRST_RX: u8 = 2;
+/// W8CPT-SpaceOdyssey950 (R15): five slots, every one received (no pictures to send): a pass's four Robot 36
+/// pictures are all kept (one slot is always erased, ready for the next). The fifth lies past Ferrite's range,
+/// in the room after its four slots and the language packs' start, which the recorder leaves it.
+pub const SLOTS: u8 = 5;
+pub const FIRST_RX: u8 = 0;
 /// One slot: a header sector and 40 of pixels.
 pub const SLOT_LEN: u32 = 41 * 4096;
 pub const WIDTH: usize = 320;
@@ -24,7 +27,9 @@ const FORMAT: u8 = 1;
 pub const KIND_RX: u8 = 1;
 pub const KIND_SEND: u8 = 2;
 
-const _: () = assert!(SSTV.start + SLOTS as u32 * SLOT_LEN <= SSTV.end);
+const _: () = assert!(SSTV.start + 4 * SLOT_LEN <= SSTV.end);
+// R15: the fifth slot ends inside the language packs (English only: never written for them)
+const _: () = assert!(SSTV.start + SLOTS as u32 * SLOT_LEN <= crate::layout::LANGUAGES.end);
 
 pub const fn slot_addr(slot: u8) -> u32 {
     SSTV.start + slot as u32 * SLOT_LEN
@@ -369,36 +374,34 @@ mod tests {
         assert_eq!(Header::decode(&[0xFF; HEADER_LEN]), None, "an erased slot is empty");
     }
 
-    /// SSTV-4.1: received pictures go into slots 2 and 3 in turn, an empty one first, else the oldest (so with one
-    /// kept and the other erased ahead, the newest alone stays).
+    /// SSTV-4.1, R15: received pictures go into all five slots in turn, an empty one first, else the oldest (with
+    /// one erased ahead, the four newest stay); an old picture to send in a slot counts as empty.
     #[test]
     fn sstv_4_1_next_slot() {
         let mut hs = [None; SLOTS as usize];
         hs[0] = Some(Header { kind: KIND_SEND, ..Header::receiving(0, 0, 0, 0) });
-        hs[1] = Some(Header { kind: KIND_SEND, ..Header::receiving(0, 0, 0, 0) });
-        assert_eq!(next_rx(&hs), (2, 1), "never a send slot");
-        hs[2] = Some(Header::receiving(8, 0, 0, 5));
-        assert_eq!(next_rx(&hs), (3, 6), "the empty one, the next number");
-        hs[3] = Some(Header::receiving(8, 0, 0, 6));
-        assert_eq!(next_rx(&hs), (2, 7), "the oldest");
-        hs[2] = None;
-        assert_eq!(next_rx(&hs), (2, 7), "an empty one first");
+        assert_eq!(next_rx(&hs), (1, 1), "a send picture's slot isn't empty to next_rx, but holds no received one");
+        for (k, s) in (1..SLOTS).enumerate() {
+            hs[s as usize] = Some(Header::receiving(8, 0, 0, 5 + k as u32));
+        }
+        hs[0] = None;
+        assert_eq!(next_rx(&hs), (0, 9), "the empty one, the next number");
+        hs[0] = Some(Header::receiving(8, 0, 0, 9));
+        assert_eq!(next_rx(&hs), (1, 10), "the oldest");
         hs[3] = None;
-        assert_eq!(next_rx(&hs).0, 2);
+        assert_eq!(next_rx(&hs), (3, 10), "an empty one first");
     }
 
-    /// SSTV-4.1 (decision 558): a slot's picture counts only with the slot's kind: a picture received into slot 1
-    /// before it became a send slot reads as empty there, so it's never offered for sending.
+    /// SSTV-4.1, R15: every slot is a received one: a picture to send left in one (Console's, before R15) reads as
+    /// empty, written over by the next received picture.
     #[test]
     fn sstv_4_1_slot_kind() {
         let rx = Header::receiving(8, 0, 0, 3).encode();
         let send = Header { kind: KIND_SEND, ..Header::receiving(0, 0, 0, 0) }.encode();
-        assert_eq!(Header::decode_slot(1, &rx), None, "an old received picture in slot 1");
-        assert_eq!(Header::decode_slot(0, &rx), None);
-        assert_eq!(Header::decode_slot(1, &send).map(|h| h.kind), Some(KIND_SEND));
-        assert_eq!(Header::decode_slot(0, &send).map(|h| h.kind), Some(KIND_SEND));
-        assert_eq!(Header::decode_slot(2, &rx).map(|h| h.seq), Some(3));
-        assert_eq!(Header::decode_slot(3, &send), None);
+        for s in 0..SLOTS {
+            assert_eq!(Header::decode_slot(s, &rx).map(|h| h.seq), Some(3), "slot {s}");
+            assert_eq!(Header::decode_slot(s, &send), None, "slot {s}");
+        }
     }
 
     #[test]
@@ -431,7 +434,10 @@ mod tests {
     fn sstv_4_slots_fit() {
         // decision 404: past the bootloader's fonts, inside the SSTV region
         assert_eq!(slot_addr(0), crate::layout::BOOT_FONTS.end);
-        assert!(slot_addr(SLOTS - 1) + SLOT_LEN <= SSTV.end);
+        // R15: Ferrite's four inside the SSTV region, the fifth past it into the language packs (the recorder after it)
+        assert!(slot_addr(3) + SLOT_LEN <= SSTV.end);
+        assert!(slot_addr(SLOTS - 1) + SLOT_LEN <= crate::layout::LANGUAGES.end);
+        assert_eq!(crate::rec::EXTENTS[0].start, slot_addr(SLOTS), "the recorder starts past the fifth");
         assert_eq!(row_addr(1, 255) + ROW_LEN as u32, slot_addr(2));
         for s in 0..SLOTS {
             assert!(crate::layout::writable(slot_addr(s), SLOT_LEN), "slot {s}");

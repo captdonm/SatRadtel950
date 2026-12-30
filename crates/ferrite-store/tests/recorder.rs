@@ -53,7 +53,7 @@ fn a_pass_is_recorded_listed_and_deleted() {
     a.rec_tick(&st); // the scan
     assert_eq!(a.rec_items(&mut []), 0);
     let left = a.rec_left_secs(false).unwrap();
-    assert!(left > 6 * 60, "about six and a half minutes of voice (R14): {left} s");
+    assert!(left > 5 * 60, "about five and a quarter minutes of voice (R15): {left} s");
     record(&mut a, &st, b"SO-50", 3);
     record(&mut a, &st, b"ISS", 2);
     let mut it = [None; 4];
