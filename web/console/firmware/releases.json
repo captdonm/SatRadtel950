@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R14",
+   "version": "0.9.19",
+   "build": "ba27ac8+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R14.ffw",
+   "notes": "SSTV back to official Ferrite: its decoder, modes and saved pictures | Pictures save on the radio and download with Ferrite Console | PF2 records voice only, about 6.5 minutes | Before installing: delete all recordings (Recorded, star twice)"
+  },
+  {
    "release": "R13",
    "version": "0.9.19",
    "build": "92f77da+",

@@ -340,8 +340,9 @@ impl App {
             self.rec.ended = Some(Ended::Left);
         }
         // R8: armed on an SSTV transponder's pass page, nothing recording (the ring filled, a lead kept)
-        let on_sstv = matches!(self.screen, crate::Screen::Sat(s) if s.on_pass())
-            && (self.rec.test_sstv || self.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv));
+        // R14: SSTV pictures are Ferrite's again (saved in its picture slots, not recorded as audio): never armed on
+        // the radio; the recorder's own tests still arm it by hand
+        let on_sstv = matches!(self.screen, crate::Screen::Sat(s) if s.on_pass()) && self.rec.test_sstv;
         self.rec.armed = on_sstv && self.rec.writer.is_none() && self.rec.wipe.is_none() && self.rec.ix.is_some();
         match self.rec.ask.take() {
             Some(Some(a)) if self.rec.writer.is_none() && self.rec.wipe.is_none() => self.rec_start(d, a),

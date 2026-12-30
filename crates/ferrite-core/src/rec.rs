@@ -205,7 +205,7 @@ mod tests {
 
 // ---- W8CPT-SpaceOdyssey950: where the recorder (and the last known position) may write ----
 
-use crate::layout::{FONTS, FREE, LANGUAGES, MAILBOX, SCREENS, SSTV};
+use crate::layout::{FONTS, FREE, LANGUAGES, MAILBOX, SCREENS};
 use core::ops::Range;
 
 /// The boot screens' first 64 KB (the logo's slot, the custom screens' pages): kept.
@@ -217,8 +217,9 @@ pub const POS_SECTOR: u32 = MAILBOX.end - 0x1000;
 
 /// The recorder's extents, in the order recordings fill them (satrec's area).
 pub static EXTENTS: [Range<u32>; 5] = [
-    // SSTV's picture slots (pictures now shown live only) and the language packs (English only): 908 KB in one run
-    SSTV.start..LANGUAGES.end,
+    // R14: SSTV's four picture slots are Ferrite's again; the room past them (60 KB, never a picture's) and the
+    // language packs (English only, 192 KB) are the recorder's: 252 KB in one run
+    crate::sstv::slot_addr(crate::sstv::SLOTS)..LANGUAGES.end,
     // the boot screens past the logo's and the old terminal pages' slots: 192 KB
     SCREENS.start + SCREENS_KEPT..SCREENS.end,
     // the fonts past the name font and the APRS symbols: 192 KB

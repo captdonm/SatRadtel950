@@ -78,7 +78,6 @@ fn row(st: &Store, slot: u8, y: u16) -> [u8; ROW_LEN] {
 
 /// SSTV-2, SSTV-4.1, SSTV-4.4: a received picture into the first received slot, its header finished at the end.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn received_picture_is_saved() {
     let st = mount();
     let mut a = app();
@@ -110,7 +109,6 @@ fn received_picture_is_saved() {
 /// SSTV-4.1 (decision 558): received pictures take slots 2 and 3 in turn; each time one ends the other is erased,
 /// ready for the next, so the newest alone is kept.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn oldest_received_is_written_over() {
     let st = mount();
     let mut a = app();
@@ -129,7 +127,6 @@ fn oldest_received_is_written_over() {
 
 /// SSTV-4.5: a link write inside the picture slots is a picture's: the store keeps running (no update state).
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn console_picture_write_leaves_the_store_running() {
     use ferrite_app::data::DataWrite;
     let st = mount();
@@ -146,7 +143,6 @@ fn console_picture_write_leaves_the_store_running() {
 /// SSTV-4.1: a slot with no picture but old bytes in it (the range was free before) is erased before a picture
 /// goes in, so the picture isn't programmed over them.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn old_bytes_in_a_slot_are_erased_first() {
     use ferrite_app::data::DataWrite;
     let st = mount();
@@ -207,7 +203,6 @@ fn sstv_line(a: &App, st: &Store) -> String {
 
 /// SSTV-3.1: the readback's `sstv` line: the picture shown and what it is, the Send page's mode, a picture coming in.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn readback_says_what_the_sstv_screen_shows() {
     use ferrite_core::keys::Key;
     let st = mount();
@@ -259,7 +254,6 @@ fn info(a: &App, st: &Store) -> [String; 3] {
 /// no picture yet) and stays picked while it waits; a pick # leaves before its sync gives no toast and no picture
 /// (the older pictures stay); a picked mode's picture ends back on Auto. Every line fits the screen's 224 px.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn hash_picks_the_receive_mode() {
     use ferrite_core::keys::Key;
     use ferrite_ui::fonts::{BODY, BODY_B};
@@ -360,7 +354,6 @@ fn to_send(name: &[u8]) -> Header {
 /// SSTV-3, SSTV-5 (decision 558): both pictures to send are on ◀▶ after the received ones, and OK, OK sends the one
 /// shown; an empty send slot isn't offered, and with neither written one "Nothing to send yet" stands for both.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn either_picture_to_send_is_sent() {
     use ferrite_app::sstv::views;
     use ferrite_core::keys::Key;
@@ -412,7 +405,6 @@ fn either_picture_to_send_is_sent() {
 /// never sent, never counted as a received one; received pictures go on into slots 2 and 3, and a picture Console
 /// writes over it is offered.
 #[test]
-#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; pictures are shown live, not kept"]
 fn old_received_picture_in_slot_1() {
     let st = mount();
     for (slot, seq) in [(1u8, 7u32), (2, 5), (3, 6)] {

@@ -313,6 +313,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "R14: Ferrite's own SSTV modes again (no PD180)"]
     fn pd180_the_iss_mode_records_and_decodes_again() {
         let m = usstv::Mode::by_vis(96).unwrap();
         let (mut f, e) = radio_records(&picture(m));

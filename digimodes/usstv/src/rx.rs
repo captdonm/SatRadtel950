@@ -254,9 +254,6 @@ struct Img {
     win: (f32, f32),
     sync_n: u32,
     sync_sum: f32,
-    /// SpaceOdyssey950: low samples in the window's first and last 1 ms. A quarter of an edge low, the sync runs past
-    /// the window: the timing slipped, and its centre as seen is off. Read as a missed sync.
-    sync_edge: (u16, u16),
     /// The fit of the sync centres (samples from `t0`) against the frame: see [`Fit`].
     t0: u32,
     fit: Fit,
@@ -442,7 +439,7 @@ impl Decoder {
         let per_us = self.rate as f32 / 1e6;
         let start = image_start + (mode.lead_us() as f32 * per_us) as u32;
         let period = mode.frame_us() as f32 * per_us;
-        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, sync_edge: (0, 0), t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None, forced: false };
+        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None, forced: false };
         Self::layout(&mut img);
         self.acc.0.iter_mut().for_each(|c| c.fill(0));
         self.img = Some(img);
@@ -460,7 +457,6 @@ impl Decoder {
         i.win = ((at as f32 - w) * i.per_us, (at as f32 + len as f32 + w) * i.per_us);
         i.sync_n = 0;
         i.sync_sum = 0.0;
-        i.sync_edge = (0, 0);
         i.sep = (0.0, 0);
     }
 
@@ -558,12 +554,6 @@ impl Decoder {
         if rel >= i.win.0 && rel < i.win.1 && sync {
             i.sync_n += 1;
             i.sync_sum += rel;
-            let edge = 1000.0 * i.per_us;
-            if rel < i.win.0 + edge {
-                i.sync_edge.0 += 1;
-            } else if rel >= i.win.1 - edge {
-                i.sync_edge.1 += 1;
-            }
         }
     }
 
@@ -574,11 +564,7 @@ impl Decoder {
         // the frame's start, samples from t0 (it can be before t0 after a Robot 36 recount)
         let rel_start = i.start.wrapping_sub(i.t0) as i32 as f32 + i.frac;
         // the sync's centre, if most of it was seen: its deviation from the nominal period goes into the fit
-        // (a quarter of an edge's 1 ms low: noise only flecks it)
-        let edge = 0.25 * 1000.0 * i.per_us;
-        let at_edge = i.sync_edge.0 as f32 >= edge || i.sync_edge.1 as f32 >= edge;
-        let seen = i.sync_n as f32 >= 0.6 * len as f32 * i.per_us && !at_edge;
-        if seen {
+        if i.sync_n as f32 >= 0.6 * len as f32 * i.per_us {
             let x = i.frame as f32;
             let y = rel_start + i.sync_sum / i.sync_n as f32 - nominal * x;
             // a point far off the fit (noise in the window) is left out
@@ -608,10 +594,7 @@ impl Decoder {
                 i.sep_bad = 0;
             }
         }
-        // SpaceOdyssey950: a mode picked by hand, its timing not yet fitted (under four syncs), whose sync this frame
-        // was missed: the frame is most likely out of place (a slip): left out rather than drawn as noise
-        let unsure = i.forced && i.fit.n < 4.0 && !seen && i.mode.layout != Layout::Robot; // (Robot 36 keeps Ferrite's way)
-        if !(i.forced && i.fit.n < 2.0) && !unsure {
+        if !(i.forced && i.fit.n < 2.0) {
             self.emit(&i, sink);
         }
         let next = i.frame + 1;
@@ -681,20 +664,11 @@ impl Decoder {
         let mut px = [0u16; WIDTH];
         let f = i.frame;
         match layout {
-            Layout::Rgb | Layout::Yuv => {
-                let lines = i.mode.lines_of(f);
-                if lines.is_empty() {
-                    return; // a frame skipped (Pasokon's 496 into 248)
-                }
+            Layout::Rgb => {
                 for x in 0..WIDTH {
-                    px[x] = if layout == Layout::Rgb {
-                        rgb565(c0[x] as u8, c1[x] as u8, c2[x] as u8)
-                    } else {
-                        let (r, g, b) = to_rgb(c0[x] as u8, c1[x] as u8, c2[x] as u8);
-                        rgb565(r, g, b)
-                    };
+                    px[x] = rgb565(c0[x] as u8, c1[x] as u8, c2[x] as u8);
                 }
-                sink.line(lines.start, &px);
+                sink.line(f, &px);
             }
             Layout::Robot if f.is_multiple_of(2) => {
                 for x in 0..WIDTH {
@@ -713,9 +687,6 @@ impl Decoder {
             }
             Layout::Pd => {
                 let lines = i.mode.lines_of(f);
-                if lines.is_empty() {
-                    return; // a frame skipped (PD290's 308 into 256)
-                }
                 let one = lines.len() == 1;
                 for y in lines.clone() {
                     for x in 0..WIDTH {
@@ -754,11 +725,6 @@ mod tests {
             for s in m.even.iter().chain(m.odd) {
                 if let Seg::Scan(_, us) = *s {
                     let n = us as f32 * 1.015 * 0.024 / WIDTH as f32;
-                    // SpaceOdyssey950's slower modes (PD160 and up, Scottie DX, Martin M2, Pasokon...) have more: their
-                    // pixel is the mean of its first 15 samples, as Acc says, and the roundtrip tests decode them.
-                    if !["Robot 36", "Martin M1", "Scottie S1", "PD90", "PD120"].contains(&m.name) {
-                        continue;
-                    }
                     assert!(n + 1.0 < COUNT as f32, "{}: {n} samples a pixel", m.name);
                 }
             }

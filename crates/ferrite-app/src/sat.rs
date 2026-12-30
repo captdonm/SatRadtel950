@@ -72,13 +72,11 @@ pub struct SatUi {
     /// W8CPT-SpaceOdyssey950 (R12): the rise time of the pass whose squelch SIDE1 set by hand (0 none): the automatic
     /// squelch (closed before the pass, open while it is up) leaves that pass alone.
     pub sq_hand: u32,
-    /// R13: the pass page has shown this picture by itself (BACK or # from it stays on the pass page).
-    pub pic_shown: bool,
 }
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0, pic_shown: false }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0 }
     }
 }
 

@@ -2993,8 +2993,8 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.mounted.get() == Mounted::Failed || self.write_err.replace(false)
     }
 
-    fn picture_write(&self, _w: DataWrite) -> bool {
-        false // W8CPT-SpaceOdyssey950: the slots are the recorder's (above)
+    fn picture_write(&self, w: DataWrite) -> bool {
+        self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::Pic(w))
     }
 
     fn ssb(&self) -> Option<ferrite_core::ssb::Patch> {
@@ -3021,14 +3021,13 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::RecErase(addr))
     }
 
-    // W8CPT-SpaceOdyssey950: the picture slots are the recorder's now (satrec's area): received pictures are shown
-    // live but not kept, and nothing writes the slots for them (a row or an erase there would go over a recording).
-    fn picture_row(&self, _addr: u32, _i: u8) -> bool {
-        false
+    // W8CPT-SpaceOdyssey950 (R14): SSTV's picture slots are Ferrite's again (the recorder keeps out of them)
+    fn picture_row(&self, addr: u32, i: u8) -> bool {
+        self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::PicRow { addr, i })
     }
 
-    fn picture_erase(&self, _slot: u8) -> bool {
-        false
+    fn picture_erase(&self, slot: u8) -> bool {
+        self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::PicErase(slot))
     }
 
     fn layout_found(&self) -> u16 {

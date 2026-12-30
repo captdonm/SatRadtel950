@@ -283,7 +283,6 @@ impl App {
     pub fn sstv_event(&mut self, ev: Event, st: &impl ChannelStore) {
         match ev {
             Event::Start(vis) => {
-                self.rec_sstv(Some(vis)); // W8CPT-SpaceOdyssey950 (R8): the picture recorded when armed
                 let hs = headers(st);
                 let (slot, seq) = sstv::next_rx(&hs);
                 if !Self::sstv_blank(st, slot) {
@@ -330,10 +329,7 @@ impl App {
                     sstv::ROW_RING.free(i);
                 }
             }
-            Event::End(whole) => {
-                self.rec_sstv(None); // W8CPT-SpaceOdyssey950 (R8): its recording ends with it
-                self.sstv_end(whole, st)
-            }
+            Event::End(whole) => self.sstv_end(whole, st),
         }
     }
 

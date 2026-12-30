@@ -6,7 +6,7 @@
 export const PAGE = 256, SECTOR = 4096, HEADER_LEN = 64, NO_TIME = 0xffffffff;
 // satrec::area::PHASE1, in order: the area is these extents end to end
 export const EXTENTS = [
-  [0x15d000, 0x240000], // SSTV's old slots and the (planned) language packs
+  [0x201000, 0x240000], // R14: past SSTV's four picture slots (Ferrite's again), and the language packs
   [0x250000, 0x280000], // the custom screens' part past its first 64 KB
   [0x290000, 0x2c0000], // the fonts' part past its first 64 KB
   [0x0c8000, 0x0e0000], // free

@@ -89,8 +89,9 @@ mod tests {
 
     #[test]
     fn size_and_mapping() {
-        // 908 + 192 + 192 + 96 + 60 KB (R9: the mailbox's last 4 KB is the last known position's)
-        assert_eq!(AREA.len(), 1448 * 1024);
+        // R14: 252 + 192 + 192 + 96 + 60 KB (SSTV's picture slots Ferrite's again; R9: the mailbox's last 4 KB is
+        // the last known position's)
+        assert_eq!(AREA.len(), 792 * 1024);
         assert!(AREA.extents.iter().all(|e| e.end <= ferrite_core::rec::POS_SECTOR || e.start >= ferrite_core::rec::POS_SECTOR + SECTOR));
         assert_eq!(ferrite_core::rec::POS_SECTOR + SECTOR, MAILBOX.end);
         // the store's check takes the whole area and the position's sector, nothing beside them
@@ -101,8 +102,12 @@ mod tests {
         }
         assert!(ferrite_core::rec::writable(ferrite_core::rec::POS_SECTOR, SECTOR));
         assert!(!ferrite_core::rec::writable(0, PAGE));
-        assert_eq!(AREA.addr(0), SSTV.start);
-        let first = SSTV.end.max(LANGUAGES.end) - SSTV.start;
+        // R14: SSTV's picture slots are Ferrite's: the area starts at the language packs, past them
+        let past = ferrite_core::sstv::slot_addr(ferrite_core::sstv::SLOTS);
+        assert_eq!(AREA.addr(0), past);
+        assert!(!ferrite_core::rec::writable(SSTV.start, PAGE) && !ferrite_core::rec::writable(past - PAGE, PAGE), "no picture slot");
+        assert!(past < SSTV.end && SSTV.end == LANGUAGES.start);
+        let first = LANGUAGES.end - past;
         assert_eq!(AREA.addr(first - 1), LANGUAGES.end - 1);
         assert_eq!(AREA.addr(first), SCREENS.start + SCREENS_KEPT);
         // a page never spans two extents

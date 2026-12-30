@@ -334,8 +334,9 @@ mod tests {
         let mut f = SimFlash::new();
         let ix = scan(&mut f, &AREA).unwrap();
         assert_eq!((ix.n, ix.next, ix.used), (0, 0, 0));
-        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 9, "about 9.7 minutes of voice at 5 kHz");
-        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm4k) / 60, 12, "about 12 minutes at 4 kHz (R10)");
+        // R14: the picture slots Ferrite's again
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 5, "about 5.3 minutes of voice at 5 kHz");
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm4k) / 60, 6, "about 6.6 minutes at 4 kHz (R10)");
     }
 
     #[test]
@@ -415,7 +416,7 @@ mod tests {
         assert_eq!(e.samples, n + 1);
         // nearly the whole area, across all five regions
         let mins = e.ms() as f32 / 60_000.0;
-        assert!(mins > 9.5, "{mins} minutes of voice");
+        assert!(mins > 5.2, "{mins} minutes of voice (R14: 5 kHz in the smaller area)");
         assert!(matches!(Writer::begin(&mut f, &AREA, &ix, Meta::voice("MORE", 2)), Err(Stop::Full)));
     }
 

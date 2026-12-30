@@ -435,8 +435,8 @@ impl View for SatScr {
                 name[..n.len().min(16)].copy_from_slice(&n[..n.len().min(16)]);
             }
             let k = name.iter().position(|&b| b == 0).unwrap_or(16);
-            let sstv = app.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv);
-            app.rec_toggle(&name[..k], sstv);
+            // R14: voice only (SSTV pictures are Ferrite's, saved in its picture slots)
+            app.rec_toggle(&name[..k], false);
             app.screen = Screen::Sat(s);
             return;
         }
@@ -516,16 +516,6 @@ impl View for SatScr {
             }
         }
         app.sat_squelch_auto(self.on_pass()); // W8CPT-SpaceOdyssey950 (R12)
-        // R13: an SSTV picture starting on the pass page opens it there by itself (as # does), once a picture
-        if receiving(app).is_none() {
-            app.sat.pic_shown = false;
-        } else if self.page == PASS && !app.sat.pic_shown {
-            app.sat.pic_shown = true;
-            if let Screen::Sat(m) = &mut app.screen {
-                m.page = PIC;
-            }
-            return;
-        }
         let keyed = app.radio.keyed == Some(SAT_SLOT);
         if keyed {
             // the Radio task refused (calibration, read-back, battery under load)
