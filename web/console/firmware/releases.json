@@ -1,0 +1,13 @@
+{
+ "releases": [
+  {
+   "release": "R9",
+   "version": "0.9.19",
+   "build": "f3095d8+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R9.ffw",
+   "notes": "Last known position: with no GPS fix, passes and pointing use where the radio last had one | The install page shows W8CPT-SpaceOdyssey950 R9 and what's new | SSTV pictures record themselves (R8) | PF2 records a pass; 0 on the pass list opens Recorded (R7)"
+  }
+ ]
+}

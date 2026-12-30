@@ -690,6 +690,13 @@ impl Session {
                 _ => Status::BadArg,
             },
             msg::FIXED_POS => fixed_pos(app, p, &mut o), // LINK-76
+            // W8CPT-SpaceOdyssey950 (R9): what our install page shows ("W8CPT-SpaceOdyssey950", "R9")
+            msg::EDITION if p.is_empty() => {
+                o.text(ferrite_core::EDITION.as_bytes());
+                o.text(ferrite_core::RELEASE.as_bytes());
+                Status::Ok
+            }
+            msg::EDITION => Status::BadArg,
             msg::ACARS => acars(app, st, live, p, &mut o), // LINK-77
             msg::SCOPE => self.scope(app, live, now, p, &mut o), // LINK-84
             msg::BEACON if !p.is_empty() => Status::BadArg,

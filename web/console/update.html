@@ -90,14 +90,15 @@ async function connect() {
   await link.start("W8CPT-SpaceOdyssey950 installer");
   st.link = link;
   const [layout, data] = helloLayouts(link.hello);
-  st.radio = { version: link.version, build: link.build, layout, data };
+  st.radio = { version: link.version, build: link.build, layout, data, ed: await link.edition() };
   return link;
 }
 async function dropPort() {
   try { await st.port?.close(); } catch { /* closed */ }
   st.port = null; st.link = null;
 }
-const radioLine = (r) => `${r.version.toLowerCase().includes("satradtel") ? "" : "Ferrite "}${r.version} (${r.build} build), storage layout ${r.layout}${r.data !== r.layout ? ` (data in layout ${r.data})` : ""}`;
+const radioLine = (r) => (r.ed ? `${r.ed.edition} ${r.ed.release} (from Ferrite ${r.version}, ${r.build} build)` : `Ferrite ${r.version} (${r.build} build)`)
+  + `, storage layout ${r.layout}${r.data !== r.layout ? ` (data in layout ${r.data})` : ""}`;
 
 const VIEWS = [
   // 1 Radio
@@ -174,7 +175,7 @@ const VIEWS = [
 function fileSummary() {
   const f = st.file;
   const parts = f.parts.map((p) => p.name).join(", ");
-  return `<span class="ok">✓ ${esc(st.fileName)}: W8CPT-SpaceOdyssey950 ${esc(f.version)}, build ${esc(f.build)} (${esc(f.kind)}, layout ${f.layout}), `
+  return `<span class="ok">✓ ${esc(st.fileName)}: W8CPT-SpaceOdyssey950 ${st.fileRelease ? `${esc(st.fileRelease)} (Ferrite ${esc(f.version)})` : esc(f.version)}, build ${esc(f.build)} (${esc(f.kind)}, layout ${f.layout}), `
     + `${(f.btf.length / 1024).toFixed(0)} KB firmware + ${f.parts.length} parts (${esc(parts)}). Checked: every file's SHA-256, `
     + `the image's model tags, size and build, every part's header and target.</span>`
     + (f.signed ? "" : `\n<span class="dim">Unsigned: a W8CPT-SpaceOdyssey950 build (official Ferrite releases are signed; install those with Ferrite Console).</span>`);
@@ -186,6 +187,7 @@ async function useFile(buf, name) {
     m.className = "msg dim"; m.textContent = `Checking ${name}…`;
     st.file = await checkFfw(buf);
     st.fileName = name;
+    st.fileRelease = null; // a file from this computer: its release isn't known (one from the list sets it)
     render();
   } catch (e) {
     st.file = null;
@@ -204,14 +206,19 @@ async function listVersions() {
   list.forEach((v, i) => {
     const d = document.createElement("div");
     d.className = "ver" + (st.fileName === v.file ? " sel" : "");
-    d.innerHTML = `<b>${esc(v.version)}</b> ${i === 0 ? '<span class="tag">Newest</span>' : ""} <span class="dim">build ${esc(v.build)} · ${esc(v.date || "")}</span>
-      ${v.notes ? `<div class="dim">${esc(v.notes)}</div>` : ""}`;
+    // R9: the release (R9) and what's new in it, a line each (notes split at " | ")
+    const news = (v.notes || "").split(" | ").filter(Boolean);
+    d.innerHTML = `<b>${v.release ? `W8CPT-SpaceOdyssey950 ${esc(v.release)}` : esc(v.version)}</b> ${i === 0 ? '<span class="tag">Newest</span>' : ""}
+      <span class="dim">from Ferrite ${esc(v.version)} · build ${esc(v.build)} · ${esc(v.date || "")}</span>
+      ${news.length ? `<div class="dim" style="margin-top:4px">What's new:</div><ul style="margin:4px 0 0 18px">${news.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`;
     d.onclick = async () => {
       $("verMsg").className = "msg dim"; $("verMsg").textContent = `Downloading ${v.file}…`;
       try {
         const r = await fetch(`/firmware/${encodeURIComponent(v.file)}`, { cache: "no-store" });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         await useFile(await r.arrayBuffer(), v.file);
+        st.fileRelease = v.release || null;
+        render();
       } catch (e) { $("verMsg").className = "msg bad"; $("verMsg").textContent = `Couldn't download ${v.file}: ${e.message}`; }
     };
     box.appendChild(d);
@@ -273,12 +280,14 @@ async function check() {
     const link = await waitForFerrite(st.port ?? (st.port = await serialPort()), 30, () => {});
     st.link = link;
     const [layout, data] = helloLayouts(link.hello);
-    st.radio = { version: link.version, build: link.build, layout, data };
+    st.radio = { version: link.version, build: link.build, layout, data, ed: await link.edition() };
     const v = link.version.replace(/^v/, "");
-    const same = st.file && (v === st.file.version || v.startsWith(st.file.version + " "));
+    // R9: with a release picked from the list, the radio's own release must match it too
+    const same = st.file && (v === st.file.version || v.startsWith(st.file.version + " "))
+      && (!st.fileRelease || st.radio.ed?.release === st.fileRelease);
     m.className = same ? "msg ok" : "msg warnt";
     m.textContent = (same ? "✓ The radio runs the version you installed:\n" : "The radio answered, but its version isn't the one installed:\n")
-      + `${radioLine(st.radio)}${st.file ? `\nInstalled: ${st.file.version}, build ${st.file.build}` : ""}`;
+      + `${radioLine(st.radio)}${st.file ? `\nInstalled: ${st.fileRelease ? `W8CPT-SpaceOdyssey950 ${st.fileRelease} (` : ""}Ferrite ${st.file.version}, build ${st.file.build}${st.fileRelease ? ")" : ""}` : ""}`;
   } catch (e) { m.className = "msg bad"; m.textContent = `No answer: ${e.message}`; }
 }
 

@@ -200,3 +200,35 @@ mod tests {
         assert!(p.bytes(a, |_| ()).is_none());
     }
 }
+
+// ---- W8CPT-SpaceOdyssey950: where the recorder (and the last known position) may write ----
+
+use crate::layout::{FONTS, FREE, LANGUAGES, MAILBOX, SCREENS, SSTV};
+use core::ops::Range;
+
+/// The boot screens' first 64 KB (the logo's slot, the custom screens' pages): kept.
+pub const SCREENS_KEPT: u32 = 0x1_0000;
+/// The fonts' first 64 KB (the channel-name font and the APRS symbols): kept.
+pub const FONTS_KEPT: u32 = 0x1_0000;
+/// R9: the last known position's sector, the mailbox's last 4 KB (out of the recorder's area).
+pub const POS_SECTOR: u32 = MAILBOX.end - 0x1000;
+
+/// The recorder's extents, in the order recordings fill them (satrec's area).
+pub static EXTENTS: [Range<u32>; 5] = [
+    // SSTV's picture slots (pictures now shown live only) and the language packs (English only): 908 KB in one run
+    SSTV.start..LANGUAGES.end,
+    // the boot screens past the logo's and the old terminal pages' slots: 192 KB
+    SCREENS.start + SCREENS_KEPT..SCREENS.end,
+    // the fonts past the name font and the APRS symbols: 192 KB
+    FONTS.start + FONTS_KEPT..FONTS.end,
+    // what layout 3 left free: 96 KB
+    FREE,
+    // held for the packet mailbox (never built), but its last sector (the position): 60 KB
+    MAILBOX.start..POS_SECTOR,
+];
+
+/// The store writes the recorder's pages and erases only here: inside one extent, or the position's sector.
+pub fn writable(addr: u32, len: u32) -> bool {
+    let end = addr.saturating_add(len);
+    EXTENTS.iter().any(|r| r.start <= addr && end <= r.end) || (POS_SECTOR <= addr && end <= POS_SECTOR + 0x1000)
+}

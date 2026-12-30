@@ -177,6 +177,9 @@ pub struct GpsData {
     now: Cell<u32>,
     /// The fixed position (0 6 9), used when there is no fix (GPS-3).
     fixed: Cell<Option<Pos>>,
+    /// W8CPT-SpaceOdyssey950 (R9): the last known position (saved from a fix, kept over power off), standing in
+    /// after the fixed position.
+    last: Cell<Option<Pos>>,
     /// GPS-25: the GPS is on or Auto (not Off, not Low Power Mode): the last fix is kept while the module is
     /// powered down (Auto's sleep, GPS-4's), and dropped only when this goes false.
     enabled: Cell<bool>,
@@ -199,6 +202,7 @@ impl GpsData {
             sky: Cell::new(GpsSky { n: 0, sat: [ferrite_core::msg::SkySat { prn: 0, snr: 0, elev: 0, azim_2: 0, flags: 0 }; 16] }),
             now: Cell::new(0),
             fixed: Cell::new(None),
+            last: Cell::new(None),
             enabled: Cell::new(true),
             phone: Cell::new(None),
             ver: Cell::new(0),
@@ -262,6 +266,19 @@ impl GpsData {
         }
     }
 
+    /// R9: the last known position, from the App (read back at start, then saved from fixes).
+    pub fn set_last(&self, p: Option<Pos>) {
+        if p != self.last.get() {
+            self.last.set(p);
+            self.bump();
+        }
+    }
+
+    /// The fixed position, else the last known one (R9).
+    fn stand_in(&self) -> Option<Pos> {
+        self.fixed.get().or(self.last.get())
+    }
+
     /// Time passes: a fix going stale is a change the screens see.
     pub fn tick(&self, now_ms: u32) {
         let was = self.current();
@@ -313,7 +330,7 @@ impl GpsData {
         if let Some(f) = self.recent() {
             return Some(Pos { lat: f.lat, lon: f.lon });
         }
-        self.fixed.get()
+        self.stand_in()
     }
 }
 
@@ -421,7 +438,7 @@ impl Data for GpsData {
             return Some(Fix { pos: p.pos, three_d: p.alt_m.is_some(), alt_m: p.alt_m.unwrap_or(0) as i32, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: age.min(u16::MAX as u32 - 1) as u16, utc_s: 0, phone: true, phone_send: p.send });
         }
         // GPS-3: the fixed position stands in, as an old 2D fix with nothing heard.
-        self.fixed.get().map(|pos| Fix { pos, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: FIXED_AGE, utc_s: 0, phone: false, phone_send: false })
+        self.stand_in().map(|pos| Fix { pos, three_d: false, alt_m: 0, speed_kmh: 0, heading: 0, hdop_x10: 0, used: 0, age_s: FIXED_AGE, utc_s: 0, phone: false, phone_send: false })
     }
 
     fn sats(&self) -> u8 {

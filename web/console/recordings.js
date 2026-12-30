@@ -10,7 +10,7 @@ export const EXTENTS = [
   [0x250000, 0x280000], // the custom screens' part past its first 64 KB
   [0x290000, 0x2c0000], // the fonts' part past its first 64 KB
   [0x0c8000, 0x0e0000], // free
-  [0x0a0000, 0x0b0000], // the packet mailbox's (planned) room
+  [0x0a0000, 0x0af000], // the packet mailbox's (planned) room, but its last sector (R9: the last known position)
 ];
 export const AREA_LEN = EXTENTS.reduce((n, [a, b]) => n + b - a, 0);
 export const CODECS = { 1: { name: "u-law 8 kHz", rate: 8000, perPage: PAGE }, 2: { name: "ADPCM 8 kHz", rate: 8000, perPage: 504 }, 3: { name: "ADPCM 5 kHz", rate: 5000, perPage: 504 } };

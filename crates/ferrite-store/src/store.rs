@@ -975,7 +975,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             return ok;
         }
         if let Job::RecPage { addr, i } = job {
-            let ok = self.ok() && ferrite_core::rec::PAGES.bytes(i, |b| self.f.program(addr, b).is_ok()).unwrap_or(false);
+            // only in the recorder's area or the last known position's sector (ferrite_core::rec::writable)
+            let ok = self.ok()
+                && ferrite_core::rec::PAGES.bytes(i, |b| ferrite_core::rec::writable(addr, b.len() as u32) && self.f.program(addr, b).is_ok()).unwrap_or(false);
             ferrite_core::rec::PAGES.free(i);
             if ok {
                 self.bump();
@@ -983,7 +985,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             return ok;
         }
         if let Job::RecErase(addr) = job {
-            let ok = self.ok() && addr % SECTOR == 0 && self.f.erase(addr).is_ok();
+            let ok = self.ok() && addr % SECTOR == 0 && ferrite_core::rec::writable(addr, SECTOR) && self.f.erase(addr).is_ok();
             if ok {
                 self.bump();
             }
@@ -2855,6 +2857,9 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
     }
     fn phone_position(&self, p: ferrite_app::data::PhonePos) {
         self.extra.phone_position(p);
+    }
+    fn last_position(&self, p: Option<ferrite_app::data::Pos>) {
+        self.extra.last_position(p);
     }
     fn sats(&self) -> u8 {
         self.extra.sats()

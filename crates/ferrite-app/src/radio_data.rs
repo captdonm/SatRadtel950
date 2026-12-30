@@ -195,6 +195,10 @@ impl Data for RadioData {
         self.gps.set_phone(p);
     }
 
+    fn last_position(&self, p: Option<crate::data::Pos>) {
+        self.gps.set_last(p);
+    }
+
     fn phone_send(&self) -> bool {
         self.gps.phone_send()
     }

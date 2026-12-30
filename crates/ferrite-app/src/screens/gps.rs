@@ -206,6 +206,8 @@ fn status_line(gps: GpsState, fix: Option<Fix>, seen: u8) -> (Buf<40>, Buf<12>) 
         (_, None) => {
             let _ = uwrite!(l, "Searching \u{b7} {} in view", seen);
         }
+        // GPS-3 (R9): the fixed or last known position standing in: no fix yet
+        (_, Some(f)) if f.age_s == crate::gpsdata::FIXED_AGE => l.set("No fix \u{b7} saved position".as_bytes()),
         (_, Some(f)) => {
             let m = ((f.hdop_x10 as u32 * 5 + 5) / 10).max(1);
             let _ = uwrite!(l, "{} \u{b7} {}/{} sats \u{b7} \u{b1}{} m", layout::FIX[f.three_d as usize], f.used, seen, m);

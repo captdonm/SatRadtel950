@@ -813,6 +813,10 @@ pub trait Data {
         None
     }
 
+    /// W8CPT-SpaceOdyssey950 (R9): the last known position (saved from a fix), standing in like the fixed
+    /// position when there is no fix and no fixed position.
+    fn last_position(&self, _p: Option<Pos>) {}
+
     /// The latest fix (None with GPS off or no fix yet) and the satellites in view.
     fn fix(&self) -> Option<Fix> {
         None

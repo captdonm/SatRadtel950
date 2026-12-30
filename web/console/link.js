@@ -81,6 +81,18 @@ export class Link {
     return this.version;
   }
 
+  // W8CPT-SpaceOdyssey950 (R9): the edition and release ({edition, release}), or null on a radio without them
+  // (official Ferrite, or our R8 and before).
+  async edition() {
+    try {
+      const a = await this.ask(0x7e, new Uint8Array(0), 1500);
+      if (a.status !== 0) return null;
+      const r = a.rest, n = r[0], m = r[1 + n];
+      const td = new TextDecoder();
+      return { edition: td.decode(r.slice(1, 1 + n)), release: td.decode(r.slice(2 + n, 2 + n + m)) };
+    } catch { return null; }
+  }
+
   async send(ty, payload) {
     this.seq = (this.seq + 1) & 0xff;
     const body = cat(Uint8Array.of(ty, this.seq), payload);

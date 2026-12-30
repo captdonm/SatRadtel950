@@ -206,6 +206,9 @@ pub mod msg {
     /// (`SUBSCRIBE` 0) or is quiet for [`super::event::QUIET_MS`]; the scope it opened then closes. `invalid` and the
     /// reason when it can't.
     pub const SCOPE: u8 = 0x3C;
+    /// W8CPT-SpaceOdyssey950 (R9): the edition and release, for its own pages (Console never asks): no payload;
+    /// answers the edition's name and the release (`R9`), each a length and its bytes.
+    pub const EDITION: u8 = 0x7E;
     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
     /// version, the next UI sequence number.

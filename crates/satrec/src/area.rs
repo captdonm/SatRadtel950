@@ -9,28 +9,17 @@
 //! and event log, the airline table and the dictionary's spare room.
 
 use core::ops::Range;
-use ferrite_core::layout::{FONTS, FREE, LANGUAGES, MAILBOX, SCREENS, SSTV};
 
 /// The boot screens region's first 64 KB: the logo's slot (32 KB) and the old terminal pages' slot an older .ffw
 /// still writes (32 KB, UPD-21). Kept.
-const SCREENS_KEPT: u32 = 0x1_0000;
+#[cfg(test)]
+const SCREENS_KEPT: u32 = ferrite_core::rec::SCREENS_KEPT;
 /// The fonts region's first 64 KB: the channel-name font (32 KB) and the APRS symbols (32 KB). Kept.
-const FONTS_KEPT: u32 = 0x1_0000;
+#[allow(dead_code)]
+const FONTS_KEPT: u32 = ferrite_core::rec::FONTS_KEPT;
 
-/// Phase 1's extents, in the order recordings fill them.
-pub static PHASE1: [Range<u32>; 5] = [
-    // SSTV's picture slots (pictures now shown live only) and the language packs (English only), side by side:
-    // 908 KB in one run
-    SSTV.start..LANGUAGES.end,
-    // the boot screens past the logo's and the old terminal pages' slots: 192 KB
-    SCREENS.start + SCREENS_KEPT..SCREENS.end,
-    // the fonts past the name font and the APRS symbols: 192 KB
-    FONTS.start + FONTS_KEPT..FONTS.end,
-    // what layout 3 left free: 96 KB
-    FREE,
-    // held for the packet mailbox (never built): 64 KB
-    MAILBOX,
-];
+/// Phase 1's extents, in the order recordings fill them (ferrite_core::rec::EXTENTS: the store writes only there).
+pub static PHASE1: &[Range<u32>; 5] = &ferrite_core::rec::EXTENTS;
 
 /// The extents joined into one space, offsets from 0.
 #[derive(Clone, Copy)]
@@ -66,12 +55,13 @@ impl Area {
 }
 
 /// The area this build records into.
-pub const AREA: Area = Area::new(&PHASE1);
+pub const AREA: Area = Area::new(PHASE1);
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{PAGE, SECTOR};
+    use ferrite_core::layout::{LANGUAGES, MAILBOX, SCREENS, SSTV};
     use ferrite_core::layout::{writable, BOOT_FONTS, CALIBRATION, SCRATCH_RING, UPDATE_AREA};
 
     #[test]
@@ -99,8 +89,18 @@ mod tests {
 
     #[test]
     fn size_and_mapping() {
-        // 908 + 192 + 192 + 96 + 64 KB
-        assert_eq!(AREA.len(), 1452 * 1024);
+        // 908 + 192 + 192 + 96 + 60 KB (R9: the mailbox's last 4 KB is the last known position's)
+        assert_eq!(AREA.len(), 1448 * 1024);
+        assert!(AREA.extents.iter().all(|e| e.end <= ferrite_core::rec::POS_SECTOR || e.start >= ferrite_core::rec::POS_SECTOR + SECTOR));
+        assert_eq!(ferrite_core::rec::POS_SECTOR + SECTOR, MAILBOX.end);
+        // the store's check takes the whole area and the position's sector, nothing beside them
+        for e in AREA.extents {
+            assert!(ferrite_core::rec::writable(e.start, e.end - e.start));
+            assert!(!ferrite_core::rec::writable(e.start - PAGE, PAGE) || AREA.extents.iter().any(|f| f.end == e.start));
+            assert!(!ferrite_core::rec::writable(e.end, PAGE) || AREA.extents.iter().any(|f| f.start == e.end) || e.end == ferrite_core::rec::POS_SECTOR);
+        }
+        assert!(ferrite_core::rec::writable(ferrite_core::rec::POS_SECTOR, SECTOR));
+        assert!(!ferrite_core::rec::writable(0, PAGE));
         assert_eq!(AREA.addr(0), SSTV.start);
         let first = SSTV.end.max(LANGUAGES.end) - SSTV.start;
         assert_eq!(AREA.addr(first - 1), LANGUAGES.end - 1);

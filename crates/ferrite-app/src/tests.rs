@@ -213,7 +213,8 @@ fn ram_is_small() {
     let r = core::mem::size_of::<crate::rec::Rec>();
     std::println!("Rec: {r} bytes");
     assert!(r <= 1600, "Rec is {r} bytes");
-    let most = most + r;
+    // R9: the last known position's state
+    let most = most + r + core::mem::size_of::<crate::lastpos::LastPos>();
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");
