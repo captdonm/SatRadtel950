@@ -594,6 +594,7 @@ pub async fn task() {
                         rec = match k {
                             0 => None,
                             8 => Some(satrec::resample::Resampler::new(satrec::Codec::Adpcm8k)),
+                            4 => Some(satrec::resample::Resampler::new(satrec::Codec::Adpcm4k)), // R10: voice
                             _ => Some(satrec::resample::Resampler::new(satrec::Codec::Adpcm5k)),
                         };
                     }

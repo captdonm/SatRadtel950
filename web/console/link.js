@@ -78,7 +78,19 @@ export class Link {
     this.version = new TextDecoder().decode(h.slice(4, 4 + n));
     const b = h[4 + n];
     this.build = { 0: "receive", 1: "tx", 2: "tx-dry", 3: "tx+dry" }[b & 0x3f] ?? "unknown";
+    // W8CPT-SpaceOdyssey950 (R10): the radio has no clock battery, so it forgets the time when it is off and passes
+    // wait for GPS. Every page that connects sets it from this computer's clock (LINK-65, as 0 6 6 by hand; the
+    // next GPS fix takes over). A radio that refuses is left as it is.
+    await this.setClock().catch(() => {});
     return this.version;
+  }
+
+  // R10: the radio's clock set to this computer's (UTC seconds); the radio's answer, {utc, source}, or null.
+  async setClock(utc = Math.floor(Date.now() / 1000)) {
+    const a = await this.ask(0x63, Uint8Array.of(utc & 0xff, (utc >> 8) & 0xff, (utc >> 16) & 0xff, (utc >>> 24) & 0xff), 1500);
+    if (a.status !== 0 || a.rest.length < 5) return null;
+    const r = a.rest;
+    return { utc: (r[0] | (r[1] << 8) | (r[2] << 16) | (r[3] << 24)) >>> 0, source: r[4] };
   }
 
   // W8CPT-SpaceOdyssey950 (R9): the edition and release ({edition, release}), or null on a radio without them

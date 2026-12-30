@@ -11,7 +11,10 @@ use crate::Codec;
 pub const IN_RATE: u32 = 24_000;
 
 /// The most taps a phase has (the history's length).
-const MAX_TAPS: usize = if fir::TO_5K_TAPS > fir::TO_8K_TAPS { fir::TO_5K_TAPS } else { fir::TO_8K_TAPS };
+const MAX_TAPS: usize = {
+    let a = if fir::TO_5K_TAPS > fir::TO_8K_TAPS { fir::TO_5K_TAPS } else { fir::TO_8K_TAPS };
+    if fir::TO_4K_TAPS > a { fir::TO_4K_TAPS } else { a }
+};
 
 pub struct Resampler {
     /// Phase-major taps (`fir`'s layout).
@@ -31,6 +34,7 @@ impl Resampler {
     pub fn new(codec: Codec) -> Resampler {
         let (taps, n, l, m): (&'static [i16], _, _, _) = match codec.rate() {
             8000 => (&fir::TO_8K, fir::TO_8K_TAPS, fir::TO_8K_L, fir::TO_8K_M),
+            4000 => (&fir::TO_4K, fir::TO_4K_TAPS, fir::TO_4K_L, fir::TO_4K_M),
             _ => (&fir::TO_5K, fir::TO_5K_TAPS, fir::TO_5K_L, fir::TO_5K_M),
         };
         Resampler { taps, n, l: l as i32, m: m as i32, hist: [0; 2 * MAX_TAPS], i: 0, pos: 0 }
@@ -105,6 +109,14 @@ mod tests {
         assert_eq!(Resampler::new(Codec::Ulaw8k).out_rate(), 8000);
         assert_eq!(Resampler::new(Codec::Adpcm8k).out_rate(), 8000);
         assert_eq!(Resampler::new(Codec::Adpcm5k).out_rate(), 5000);
+        assert_eq!(Resampler::new(Codec::Adpcm4k).out_rate(), 4000);
+        assert_eq!(run(Codec::Adpcm4k, 1000.0, 1.0).len(), 4000);
+        // R10: voice at 4 kHz keeps speech (1 kHz, 1.5 kHz at full level) and keeps out what would fold back
+        let lvl = |hz| rms(&run(Codec::Adpcm4k, hz, 0.5));
+        let full = lvl(1000.0);
+        assert!(lvl(1500.0) > full * 0.95, "1.5 kHz kept");
+        assert!(lvl(2600.0) < full * 0.01, "2.6 kHz (folding to 1.4 kHz) under -40 dB");
+        assert!(lvl(3500.0) < full * 0.01, "3.5 kHz (folding to 500 Hz) under -40 dB");
         assert_eq!(run(Codec::Adpcm8k, 1000.0, 1.0).len(), 8000);
         assert_eq!(run(Codec::Adpcm5k, 1000.0, 1.0).len(), 5000);
     }

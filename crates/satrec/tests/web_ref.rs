@@ -36,7 +36,7 @@ fn web_reference() {
     let ix = store::scan(&mut f, &AREA).unwrap();
     let gone = *ix.entries[1].as_ref().unwrap();
     store::delete(&mut f, &AREA, &gone).unwrap();
-    rec(&mut f, Meta { codec: Codec::Adpcm5k, kind: Kind::Voice, vis: 0, flags: 0, sat: name("PO-101"), utc: 1_798_580_000 }, 2_600, false);
+    rec(&mut f, Meta { codec: Codec::Adpcm4k, kind: Kind::Voice, vis: 0, flags: 0, sat: name("PO-101"), utc: 1_798_580_000 }, 2_600, false);
     let ix = store::scan(&mut f, &AREA).unwrap();
     let mut items = Vec::new();
     for e in ix.entries.iter().take(ix.n).flatten() {

@@ -180,7 +180,7 @@ impl Writer {
     pub fn push(&mut self, f: &mut impl Flash, area: &Area, x: i16) -> Result<(), Stop> {
         match self.meta.codec {
             Codec::Ulaw8k => self.buf[self.fill as usize] = crate::ulaw::encode(x),
-            Codec::Adpcm8k | Codec::Adpcm5k => {
+            Codec::Adpcm8k | Codec::Adpcm5k | Codec::Adpcm4k => {
                 if self.fill == 0 {
                     self.buf[..adpcm::BLOCK_HEAD].copy_from_slice(&self.adpcm.head());
                 }
@@ -334,7 +334,8 @@ mod tests {
         let mut f = SimFlash::new();
         let ix = scan(&mut f, &AREA).unwrap();
         assert_eq!((ix.n, ix.next, ix.used), (0, 0, 0));
-        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 9, "about 9.7 minutes of voice");
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 9, "about 9.7 minutes of voice at 5 kHz");
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm4k) / 60, 12, "about 12 minutes at 4 kHz (R10)");
     }
 
     #[test]

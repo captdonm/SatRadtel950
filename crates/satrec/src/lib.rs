@@ -45,6 +45,8 @@ pub enum Codec {
     Adpcm8k = 2,
     /// 4-bit IMA ADPCM at 5 kHz, 504 samples a page: voice (about 2.5 KB/s).
     Adpcm5k = 3,
+    /// 4-bit IMA ADPCM at 4 kHz, 504 samples a page: voice from R10 (about 2 KB/s, about 12 minutes in all).
+    Adpcm4k = 4,
 }
 
 impl Codec {
@@ -53,6 +55,7 @@ impl Codec {
             1 => Some(Codec::Ulaw8k),
             2 => Some(Codec::Adpcm8k),
             3 => Some(Codec::Adpcm5k),
+            4 => Some(Codec::Adpcm4k),
             _ => None,
         }
     }
@@ -62,6 +65,7 @@ impl Codec {
         match self {
             Codec::Ulaw8k | Codec::Adpcm8k => 8000,
             Codec::Adpcm5k => 5000,
+            Codec::Adpcm4k => 4000,
         }
     }
 
@@ -69,7 +73,7 @@ impl Codec {
     pub const fn per_page(self) -> u32 {
         match self {
             Codec::Ulaw8k => PAGE,
-            Codec::Adpcm8k | Codec::Adpcm5k => adpcm::SAMPLES_PER_BLOCK as u32,
+            Codec::Adpcm8k | Codec::Adpcm5k | Codec::Adpcm4k => adpcm::SAMPLES_PER_BLOCK as u32,
         }
     }
 

@@ -11,7 +11,9 @@ use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU16, AtomicU8, Ordering::{Acquire, Relaxed, Release}};
 
 /// Samples the ring holds: about 0.8 s at 5 kHz, 0.5 s at 8 kHz.
-pub const RING: usize = 4096;
+/// The ring's length: half a second at 8 kHz. A bench build (its test commands use more stack) keeps a small one:
+/// the recorder isn't for use there, and the RAM goes to the stack (stackcheck).
+pub const RING: usize = if cfg!(feature = "bench") { 512 } else { 4096 };
 
 /// The DSP task's samples on their way to the UI task.
 pub struct Samples {
@@ -95,7 +97,7 @@ impl Default for Samples {
 }
 
 /// Pages held for the store: at 5 kHz a page is about 0.1 s of voice, at 8 kHz µ-law 32 ms.
-pub const PAGES_N: usize = 16;
+pub const PAGES_N: usize = if cfg!(feature = "bench") { 4 } else { 16 };
 pub const PAGE: usize = 256;
 
 /// The pages on their way to the store's program jobs.

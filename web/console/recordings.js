@@ -13,7 +13,7 @@ export const EXTENTS = [
   [0x0a0000, 0x0af000], // the packet mailbox's (planned) room, but its last sector (R9: the last known position)
 ];
 export const AREA_LEN = EXTENTS.reduce((n, [a, b]) => n + b - a, 0);
-export const CODECS = { 1: { name: "u-law 8 kHz", rate: 8000, perPage: PAGE }, 2: { name: "ADPCM 8 kHz", rate: 8000, perPage: 504 }, 3: { name: "ADPCM 5 kHz", rate: 5000, perPage: 504 } };
+export const CODECS = { 1: { name: "u-law 8 kHz", rate: 8000, perPage: PAGE }, 2: { name: "ADPCM 8 kHz", rate: 8000, perPage: 504 }, 3: { name: "ADPCM 5 kHz", rate: 5000, perPage: 504 }, 4: { name: "ADPCM 4 kHz", rate: 4000, perPage: 504 } };
 
 // An area offset to the flash address (satrec Area::addr).
 export function addr(at) {

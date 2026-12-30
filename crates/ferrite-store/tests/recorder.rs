@@ -22,8 +22,8 @@ fn record(a: &mut App, st: &FlashStore<SimFlash, NoData>, name: &[u8], secs: u32
     a.rec_toggle(name, false);
     a.rec_tick(st);
     assert!(a.rec_on(), "recording");
-    assert_eq!(a.rec_rate_khz(), 5);
-    let n = 5000 * secs;
+    assert_eq!(a.rec_rate_khz(), 4); // R10: voice at 4 kHz
+    let n = 4000 * secs;
     let mut i = 0u32;
     while i < n {
         for _ in 0..2000.min(n - i) {
@@ -53,7 +53,7 @@ fn a_pass_is_recorded_listed_and_deleted() {
     a.rec_tick(&st); // the scan
     assert_eq!(a.rec_items(&mut []), 0);
     let left = a.rec_left_secs(false).unwrap();
-    assert!(left > 9 * 60, "nine minutes of voice at least: {left} s");
+    assert!(left > 11 * 60, "about twelve minutes of voice (R10): {left} s");
     record(&mut a, &st, b"SO-50", 3);
     record(&mut a, &st, b"ISS", 2);
     let mut it = [None; 4];

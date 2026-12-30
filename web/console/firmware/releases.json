@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R10",
+   "version": "0.9.19",
+   "build": "413364f+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R10.ffw",
+   "notes": "Voice records at 4 kHz: about 12 minutes of recording in all | Our pages set the radio's clock from your PC when they connect | Last known position stands in until a new GPS fix (R9) | SSTV pictures record themselves (R8)"
+  },
+  {
    "release": "R9",
    "version": "0.9.19",
    "build": "f3095d8+",
