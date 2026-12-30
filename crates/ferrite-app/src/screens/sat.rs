@@ -515,6 +515,7 @@ impl View for SatScr {
                 }
             }
         }
+        app.sat_squelch_auto(self.on_pass()); // W8CPT-SpaceOdyssey950 (R12)
         let keyed = app.radio.keyed == Some(SAT_SLOT);
         if keyed {
             // the Radio task refused (calibration, read-back, battery under load)

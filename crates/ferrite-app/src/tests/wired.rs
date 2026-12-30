@@ -279,7 +279,7 @@ fn aprs_symbol_delay_and_level() {
 /// SQL-9.3: SIDE1 is the monitor key on every screen that doesn't give it a job of its own (it worked on home
 /// only: Satellites, the menus and the rest ignored it). A tap latches it, a hold opens it while held, and the
 /// screens with their own SIDE1 (the squelch screen, the key test) keep theirs. Satellites starts with the latch on
-/// (SAT-25: `tests::sat::downlink_starts_open_side1_squelches`).
+/// (SAT-25: `tests::sat::downlink_squelch_opens_with_the_pass`).
 #[test]
 fn side1_monitors_on_every_screen() {
     use crate::screens::nav::Dest;

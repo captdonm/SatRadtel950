@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R12",
+   "version": "0.9.19",
+   "build": "74f7975+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R12.ffw",
+   "notes": "Satellite squelch closed (level 5) while you wait for a pass | Opens by itself when the satellite rises | Closes again when it sets | SIDE1 takes the squelch by hand for that pass"
+  },
+  {
    "release": "R11",
    "version": "0.9.19",
    "build": "e7679d3+",

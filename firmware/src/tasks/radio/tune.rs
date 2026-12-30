@@ -198,8 +198,9 @@ impl Radio {
                 let (am, narrow) = ferrite_core::msg::scope_rx(self.scope.as_ref().map_or(0, |sc| sc.mode));
                 SlotRx { freq: f, am, narrow, ..SlotRx::DEFAULT }
             }
-            // Satellite mode's downlink (SAT-8): wide FM, the default squelch.
-            sat::SAT_TUNED => SlotRx { freq: f, ..SlotRx::DEFAULT },
+            // Satellite mode's downlink (SAT-8): wide FM. W8CPT-SpaceOdyssey950 (R12): squelch level 5, quiet while
+            // the pass page waits for the rise (the UI opens it while the pass is up, `App::sat_squelch_auto`).
+            sat::SAT_TUNED => SlotRx { freq: f, sq: 5, ..SlotRx::DEFAULT },
             // ACARS-11: narrow AM (ACARS's 25 kHz channels; the bench decoded through NAM).
             acars::ACARS_TUNED => SlotRx { freq: f, am: true, narrow: true, ..SlotRx::DEFAULT },
             // HF mode on chip 1 (18-64 MHz): AM is the mode's own (Param::Mode 2); FM otherwise.

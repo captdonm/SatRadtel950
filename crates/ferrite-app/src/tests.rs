@@ -214,7 +214,8 @@ fn ram_is_small() {
     std::println!("Rec: {r} bytes");
     assert!(r <= 1600, "Rec is {r} bytes");
     // R9: the last known position's state
-    let most = most + r + core::mem::size_of::<crate::lastpos::LastPos>();
+    // R12: the satellite screen's squelch by hand (a pass's rise time, 4 bytes, 8 with padding)
+    let most = most + r + core::mem::size_of::<crate::lastpos::LastPos>() + 8;
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

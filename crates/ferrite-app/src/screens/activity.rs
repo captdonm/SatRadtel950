@@ -486,13 +486,9 @@ impl App {
             Mode::Hf => super::hf::send(self),
             Mode::Sat => {
                 self.sat_start();
-                // SAT-25: the downlink starts open (no squelch), as satellites are worked on any radio; SIDE1 puts
-                // the squelch on (the monitor latch, SQL-9.4), and leaving the mode takes it off again.
-                let a = self.active;
-                if self.monitor & 1 << a == 0 {
-                    self.monitor |= 1 << a;
-                    self.out.push(RadioCmd::Monitor { slot: a, on: true });
-                }
+                // SAT-25, W8CPT-SpaceOdyssey950 (R12): the downlink's squelch is the satellite screen's own now
+                // (`App::sat_squelch_auto`: closed until the pass is up, open while it is); SIDE1 still takes it by
+                // hand (the monitor latch, SQL-9.4), and leaving the mode takes it off again.
             }
             Mode::Acars => {
                 // ACARS-3.2: one of your own isn't known until the store is read (the next turn); it goes then

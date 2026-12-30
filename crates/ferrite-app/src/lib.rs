@@ -2220,7 +2220,12 @@ impl App {
                 let on = self.monitor & 1 << a != 0;
                 self.out.push(RadioCmd::Monitor { slot: a, on });
                 if self.sat_open() {
-                    // SAT-25: on the satellite screen the latch is the downlink's squelch, open to start
+                    // SAT-25: on the satellite screen the latch is the downlink's squelch; R12: by hand for this pass
+                    if let crate::Screen::Sat(s) = self.screen {
+                        if s.on_pass() {
+                            self.sat.sq_hand = self.sat.cur.map_or(0, |p| p.aos);
+                        }
+                    }
                     self.show_toast(b"Squelch", if on { b"off: downlink open" } else { by_radio!(b"on: SIDE1 opens", rm08 = b"on: P1 opens") }, false);
                 } else {
                     self.show_toast(b"Monitor", if on { by_radio!(b"on: tap SIDE1 again", rm08 = b"on: tap P1 again") } else { b"off" }, false);

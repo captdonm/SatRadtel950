@@ -642,21 +642,31 @@ fn alarm_survives_a_clock_jump_and_lights_the_screen() {
     assert!(t.cmds().iter().any(|c| matches!(c, RadioCmd::Beep { .. })), "the alert tone");
 }
 
-/// SAT-25: the downlink starts open (the monitor latch on the active slot); SIDE1 puts the squelch on and off with
-/// the satellite screen's own toast, even with the active slot turned off (HOME-15.4 isn't asked); leaving the
-/// satellite screen takes the latch off, so home isn't left open.
+/// SAT-25, W8CPT-SpaceOdyssey950 (R12): the downlink's squelch by itself: closed on the list and before the pass, open
+/// from its rise (the monitor latch on the active slot), closed at its set; SIDE1 takes it by hand for that pass (the
+/// satellite screen's own toast, even with the active slot turned off: HOME-15.4 isn't asked); leaving the satellite
+/// screen takes the latch off, so home isn't left open.
 #[test]
-fn downlink_starts_open_side1_squelches() {
+fn downlink_squelch_opens_with_the_pass() {
     let p = a_pass(1);
-    let mut t = sat_app(p.aos + 120);
+    let mut t = sat_app(p.aos - 60);
     t.open(crate::screens::nav::Dest::Satellites);
     t.wait(200);
-    assert!(t.cmds().contains(&RadioCmd::Monitor { slot: 0, on: true }), "open to start");
+    assert_eq!(t.app.monitor & 1, 0, "the list: closed");
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(300);
+    assert_eq!(t.app.monitor & 1, 0, "the pass page before the rise: closed (level 5)");
+    t.app.sat_clock(Some(p.aos + 2), true, Some(HERE));
+    t.wait(300);
+    assert!(t.cmds().contains(&RadioCmd::Monitor { slot: 0, on: true }) || t.app.monitor & 1 == 1, "the rise: open");
     assert_eq!(t.app.monitor & 1, 1);
     t.app.off |= 1; // the active slot turned off: the downlink's squelch still answers SIDE1
     t.tap(Key::Side(1));
     assert!(t.cmds().contains(&RadioCmd::Monitor { slot: 0, on: false }), "SIDE1: the squelch on");
     assert!(t.app.toast.is_some_and(|x| x.head.as_bytes() == b"Squelch" && x.body.as_bytes().starts_with(b"on")));
+    t.wait(1500);
+    assert_eq!(t.app.monitor & 1, 0, "by hand: the pass page leaves it as SIDE1 put it");
     t.tap(Key::Side(1));
     assert!(t.cmds().contains(&RadioCmd::Monitor { slot: 0, on: true }), "SIDE1 again: open");
     assert!(t.app.toast.is_some_and(|x| x.body.as_bytes().starts_with(b"off")));
@@ -665,6 +675,22 @@ fn downlink_starts_open_side1_squelches() {
     let c = t.cmds();
     assert!(c.contains(&RadioCmd::SatRx(0)) && c.contains(&RadioCmd::Monitor { slot: 0, on: false }), "home: the latch off: {c:?}");
     assert_eq!(t.app.monitor & 1, 0);
+}
+
+/// R12: the set closes it again, with no hand on it.
+#[test]
+fn downlink_squelch_closes_at_the_set() {
+    let p = a_pass(1);
+    let mut t = sat_app(p.los() - 3);
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(200);
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(300);
+    assert_eq!(t.app.monitor & 1, 1, "up: open");
+    t.app.sat_clock(Some(p.los() + 1), true, Some(HERE));
+    t.wait(300);
+    assert_eq!(t.app.monitor & 1, 0, "set: closed");
 }
 
 /// SAT-1, SAT-25 (decision 503): the pass list tunes no downlink: opened with a pass left from an earlier visit

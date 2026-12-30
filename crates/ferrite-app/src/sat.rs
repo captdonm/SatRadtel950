@@ -69,11 +69,14 @@ pub struct SatUi {
     pub awake_until: u32,
     /// SAT-14.1: the decoder the open pass page's transponder carries, running now (None: none, or no pass page).
     pub dec: Option<Decoder>,
+    /// W8CPT-SpaceOdyssey950 (R12): the rise time of the pass whose squelch SIDE1 set by hand (0 none): the automatic
+    /// squelch (closed before the pass, open while it is up) leaves that pass alone.
+    pub sq_hand: u32,
 }
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0 }
     }
 }
 
@@ -518,5 +521,27 @@ mod tests {
         let (d, u) = corrected(&ao91, &l, &uhf);
         assert_eq!(d, 14_596_020);
         assert!(u < 43_525_000);
+    }
+}
+
+impl App {
+    /// W8CPT-SpaceOdyssey950 (R12): the downlink's squelch by itself: closed (the downlink's level 5) until the pass is
+    /// up, open from its rise to its set, closed again on the pass list. SIDE1 on the pass page takes it by hand for
+    /// that pass (SAT-25's latch); another pass, or the list, gives it back.
+    pub(crate) fn sat_squelch_auto(&mut self, on_pass: bool) {
+        let a = self.active;
+        let cur = self.sat.cur.filter(|_| on_pass);
+        if cur.is_some_and(|p| p.aos == self.sat.sq_hand) {
+            return;
+        }
+        if !on_pass {
+            self.sat.sq_hand = 0;
+        }
+        let want = cur.zip(self.sat_now()).is_some_and(|(p, n)| p.up(n));
+        let on = self.monitor & 1 << a != 0;
+        if want != on {
+            self.monitor ^= 1 << a;
+            self.out.push(ferrite_core::msg::RadioCmd::Monitor { slot: a, on: want });
+        }
     }
 }
