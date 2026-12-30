@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R13",
+   "version": "0.9.19",
+   "build": "92f77da+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R13.ffw",
+   "notes": "SSTV recordings no longer lose audio (full 8-bit quality kept) | The picture opens by itself on the pass page as it comes in | A message if a recording ever has gaps"
+  },
+  {
    "release": "R12",
    "version": "0.9.19",
    "build": "74f7975+",

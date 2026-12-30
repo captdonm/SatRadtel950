@@ -166,14 +166,40 @@ impl<N: Nor> Flash<N> {
         r
     }
 
+    /// W8CPT-SpaceOdyssey950 (R13): a recorder page, its program waited for by reading the chip's status in a tight
+    /// loop (a page programs in about 0.7 ms, 3 ms at most) before falling back to the 1 ms pauses: each pause polls
+    /// every thread task, which made a page cost a whole UI turn and an 8 kHz SSTV recording lose audio.
+    pub fn program_quick(&self, addr: u32, data: &[u8]) -> Result {
+        self.mark(addr, data.len());
+        let r = self.program_pages_with(addr, data, true);
+        self.mark(addr, data.len());
+        r
+    }
+
     fn program_pages(&self, addr: u32, data: &[u8]) -> Result {
+        self.program_pages_with(addr, data, false)
+    }
+
+    /// Status reads before [`Self::wait`]'s pauses take over (R13): a few milliseconds of SPI reads at most.
+    const QUICK_POLLS: u32 = 1500;
+
+    fn wait_quick(&self) -> Result {
+        for _ in 0..Self::QUICK_POLLS {
+            if !self.nor.borrow_mut().busy()? {
+                return Ok(());
+            }
+        }
+        self.wait()
+    }
+
+    fn program_pages_with(&self, addr: u32, data: &[u8], quick: bool) -> Result {
         let mut a = addr;
         let mut rest = data;
         while !rest.is_empty() {
             let n = ((PAGE - a % PAGE) as usize).min(rest.len());
             if rest[..n].iter().any(|&b| b != 0xFF) {
                 self.nor.borrow_mut().start_program(a, &rest[..n])?;
-                self.wait()?;
+                if quick { self.wait_quick()? } else { self.wait()? };
                 self.verify(a, &rest[..n])?; // SAFE-1.4
             }
             a += n as u32;

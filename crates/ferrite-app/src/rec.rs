@@ -175,11 +175,13 @@ pub struct Rec {
     /// Bumped at every change the Recordings page shows.
     pub ver: u8,
     pub ended: Option<Ended>,
+    /// R13: the DSP ring's lost count when the recording started (more at its end: the toast says audio was lost).
+    lost0: u32,
 }
 
 impl Rec {
     pub const fn new() -> Self {
-        Rec { ix: None, writer: None, pend: Pending::new(), ask: None, auto: false, armed: false, test_sstv: false, wipe: None, ver: 0, ended: None }
+        Rec { ix: None, writer: None, pend: Pending::new(), ask: None, auto: false, armed: false, test_sstv: false, wipe: None, ver: 0, ended: None, lost0: 0 }
     }
 }
 
@@ -395,6 +397,7 @@ impl App {
                     SAMPLES.clear();
                 }
                 self.rec.writer = Some(w);
+                self.rec.lost0 = SAMPLES.lost.load(core::sync::atomic::Ordering::Relaxed);
                 self.rec.auto = auto;
                 self.rec.armed = false;
                 self.rec.ended = None;
@@ -432,15 +435,22 @@ impl App {
             }
         }
         // the queue fell behind for good: stop rather than lose the middle of a recording
-        if SAMPLES.lost.load(core::sync::atomic::Ordering::Relaxed) > 0 && self.rec.pend.room() == 0 {
+        if self.rec_lost() > 0 && self.rec.pend.room() == 0 {
             self.rec_stop(d, Ended::Flash);
         }
     }
 
+    /// R13: samples the DSP ring dropped since this recording started (the UI task fell behind).
+    fn rec_lost(&self) -> u32 {
+        SAMPLES.lost.load(core::sync::atomic::Ordering::Relaxed).wrapping_sub(self.rec.lost0)
+    }
+
     fn rec_stop(&mut self, d: &dyn Data, why: Ended) {
+        let lost = self.rec_lost();
         let Some(w) = self.rec.writer.take() else { return };
         self.rec.auto = false;
-        let secs = w.samples() / w.meta().codec.rate();
+        let rate = w.meta().codec.rate();
+        let secs = w.samples() / rate;
         let mut f = QFlash { d, pend: &mut self.rec.pend };
         match w.finish(&mut f, &AREA) {
             Ok(e) => {
@@ -458,6 +468,14 @@ impl App {
         self.rec.ver = self.rec.ver.wrapping_add(1);
         let mut b = ferrite_ui::text::Buf::<24>::new();
         let _ = ufmt::uwrite!(b, "{}:{}{} kept", secs / 60, if secs % 60 < 10 { "0" } else { "" }, secs % 60);
+        if lost > 0 {
+            // R13: say so rather than keep a picture with gaps quietly (a tenth of a second or more)
+            let mut b = ferrite_ui::text::Buf::<24>::new();
+            let ms = (lost as u64 * 1000 / rate as u64) as u32;
+            let _ = ufmt::uwrite!(b, "{}.{} s of audio lost", ms / 1000, ms % 1000 / 100);
+            self.show_toast(b"Recording has gaps", b.as_bytes(), false);
+            return;
+        }
         let head: &[u8] = match why {
             Ended::Flash => b"Recording stopped: storage",
             Ended::Full => b"Recordings full",
@@ -474,6 +492,14 @@ impl App {
     #[doc(hidden)]
     pub fn rec_test_on_pass(&mut self, sat: u8) {
         self.screen = crate::Screen::Sat(crate::screens::sat::SatScr { page: 1, sat, ..crate::screens::sat::SatScr::LIST });
+    }
+}
+
+impl App {
+    /// For the tests outside this crate (R13): the toast up now has this head (and this body, when given).
+    #[doc(hidden)]
+    pub fn rec_test_toast(&self, head: &[u8], body: Option<&[u8]>) -> bool {
+        self.toast.is_some_and(|t| t.head.as_bytes() == head && body.is_none_or(|b| t.body.as_bytes() == b))
     }
 }
 

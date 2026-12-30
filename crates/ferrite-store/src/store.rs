@@ -977,7 +977,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if let Job::RecPage { addr, i } = job {
             // only in the recorder's area or the last known position's sector (ferrite_core::rec::writable)
             let ok = self.ok()
-                && ferrite_core::rec::PAGES.bytes(i, |b| ferrite_core::rec::writable(addr, b.len() as u32) && self.f.program(addr, b).is_ok()).unwrap_or(false);
+                && ferrite_core::rec::PAGES.bytes(i, |b| ferrite_core::rec::writable(addr, b.len() as u32) && self.f.program_quick(addr, b).is_ok()).unwrap_or(false);
             ferrite_core::rec::PAGES.free(i);
             if ok {
                 self.bump();

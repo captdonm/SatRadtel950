@@ -170,3 +170,43 @@ fn an_sstv_picture_records_itself() {
     assert!(!a.rec_armed());
     assert_eq!(a.rec_rate_khz(), 0);
 }
+
+/// R13: audio the DSP ring had to drop (the UI task behind) is said at the end, not kept quietly as a picture with
+/// gaps; a recording after it without loss says nothing of it.
+#[test]
+fn lost_audio_is_reported() {
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    SAMPLES.clear();
+    let st = FlashStore::mount(SimFlash::new(), NoData);
+    let mut a = app();
+    a.rec_test_on_pass(0);
+    a.rec_tick(&st);
+    a.rec_toggle(b"SONATE-2", true);
+    a.rec_tick(&st);
+    assert!(a.rec_on());
+    // the ring overfilled between two turns: 1,000 samples (an eighth of a second at 8 kHz) dropped
+    let mut lost = 0;
+    for _ in 0..ferrite_core::rec::RING + 999 {
+        lost += !SAMPLES.push(500) as u32;
+    }
+    assert_eq!(lost, 1000);
+    for _ in 0..8 {
+        a.rec_tick(&st);
+    }
+    a.rec_toggle(b"", true);
+    a.rec_tick(&st);
+    assert!(!a.rec_on());
+    assert!(a.rec_test_toast(b"Recording has gaps", Some(b"0.1 s of audio lost")));
+    // the next, whole: the usual toast
+    a.rec_toggle(b"SONATE-2", true);
+    a.rec_tick(&st);
+    for _ in 0..4000 {
+        assert!(SAMPLES.push(500));
+    }
+    for _ in 0..8 {
+        a.rec_tick(&st);
+    }
+    a.rec_toggle(b"", true);
+    a.rec_tick(&st);
+    assert!(a.rec_test_toast(b"Recording saved", None));
+}

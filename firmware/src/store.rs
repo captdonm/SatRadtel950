@@ -286,7 +286,17 @@ pub fn work() -> bool {
     match store.next_job() {
         Some(job) => {
             mark();
+            // W8CPT-SpaceOdyssey950 (R13): the recorder's pages go several to a turn (an 8 kHz SSTV recording makes
+            // 31 a second): one a main-loop turn fell behind while the UI task drew, and the recording lost audio
+            let mut rec = matches!(job, ferrite_store::store::Job::RecPage { .. });
             store.run(job);
+            let mut more = 7;
+            while rec && more > 0 {
+                more -= 1;
+                let Some(job) = store.next_job() else { break };
+                rec = matches!(job, ferrite_store::store::Job::RecPage { .. });
+                store.run(job);
+            }
             true
         }
         None => false,
