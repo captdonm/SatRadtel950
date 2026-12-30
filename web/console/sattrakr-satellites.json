@@ -1,7 +1,7 @@
 {
   "source": "W8CPT-SatTrakR satellite list. The SatTrakR app and other programs or AIs read this file.",
-  "updated": "2026-12-28",
-  "count": 84,
+  "updated": "2026-12-30",
+  "count": 86,
   "notes": "downlink_mhz = what you hear from the satellite, uplink_mhz = what you transmit to it, in MHz. null = none or unknown. Orbit data (TLEs) is NOT in this file: get it from CelesTrak or PE0SAT using norad_ids (or search_names when norad_ids is empty). Status changes often, so verify against https://status.amsat.org/ before relying on a satellite. on_by_default says whether the SatTrakR app switches the satellite on for a new user. mode = what the satellite does, in plain words. active = whether it is on all the time, on a schedule, or sometimes; \"Unknown, check status.amsat.org\" means that has not been confirmed. details = optional long description (up to 3000 characters). When a satellite has one, its pass page shows a \"Tap here to read all\" link that opens it in a window, and web links in it can be tapped.",
   "how_to_edit": "Add a satellite: copy a block, give it a new unique key, set name, group (FM Voice, SSTV, Linear/SSB, APRS, Data, TEVEL2 Group, Weather (receive only), Decommissioned (no signal) or Other (all keps)), downlink_mhz, uplink_mhz, norad_ids, search_names (UPPER CASE names as they appear in the orbit files), on_by_default and note. Remove a satellite from the app: add \"remove\": true to its block (do not just delete the block). Then raise count, set updated to today and publish the file.",
   "satellites": [
@@ -268,7 +268,7 @@
       "on_by_default": true,
       "note": null,
       "mode": "FM voice repeater (analog pass-through); packet/FSK mode also exists",
-      "active": "FM repeater on most days. Wednesdays are digital: 1st fast digital, 2nd slow digital, 3rd digital voice, 4th all modes with SSDV/SSTV priority"
+      "active": "FM repeater on most days. Wednesdays are digital: 1st fast digital, 2nd slow digital, 3rd digital voice, 4th all modes with SSDV/SSTV priority, 5th (months with a fifth Wednesday) slow digital"
     },
     {
       "key": "SONATE-2",
@@ -1077,9 +1077,51 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "Taiwan 6U CubeSat, launched Mar 30, 2026. 1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down), built to work like the ISS digipeater. It also digipeats on 437.850 MHz when it is not sending telemetry. The number it uses here is a temporary one, so it may show No Keps Found until the official number is listed.",
+      "note": "Taiwan 6U CubeSat, launched Mar 30, 2026. 1200 baud AFSK APRS digipeater on 145.825 MHz (same frequency up and down), built to work like the ISS digipeater. It also digipeats on 437.850 MHz when it is not sending telemetry. The number it uses here is a temporary one, so it may show No Keps Found until the official number is listed. It also carries a V/U repeater (see the Lilium-4 V/U entry). AMSAT lists it as still in testing.",
       "mode": "APRS digipeater, 1200 baud AFSK (also 437.850 MHz)",
       "active": "Digipeater runs when telemetry is not being sent"
+    },
+    {
+      "key": "LILIUM-4-VU",
+      "name": "Lilium-4 (V/U repeater)",
+      "group": "FM Voice",
+      "downlink_mhz": 435.25,
+      "uplink_mhz": 145.98,
+      "norad_ids": [
+        98391
+      ],
+      "search_names": [
+        "LILIUM-4",
+        "LILIUM 4",
+        "BN0YCA"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Taiwan 6U CubeSat (BN0YCA), launched Mar 30, 2026. V/U repeater: uplink 145.980 MHz, downlink 435.250 MHz, IARU coordinated. No tone is listed yet. AMSAT shows it as still in testing, so it may not be switched on. Its APRS digipeater is a separate entry. The number it uses here is a temporary one, so it may show No Keps Found until the official number is listed.",
+      "mode": "V/U repeater (mode not confirmed, probably FM)",
+      "active": "In testing, check https://status.amsat.org"
+    },
+    {
+      "key": "CO-128",
+      "name": "CO-128 (MARMOTSat)",
+      "group": "APRS",
+      "downlink_mhz": 145.875,
+      "uplink_mhz": null,
+      "norad_ids": [
+        69912,
+        98272
+      ],
+      "search_names": [
+        "MARMOTSAT",
+        "MARMOT",
+        "CO-128",
+        "VA7UVS"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Canada's first OSCAR, a 3U CubeSat from the University of Victoria, launched Jul 7, 2026. 1200 baud digipeater on 145.875 MHz (SatNOGS lists it as AFSK; some notes say GMSK), plus CW telemetry on the same frequency. Still being commissioned, so the digipeater may not be on yet. Also has an HF beacon on 29.410 MHz. 69912 is its real NORAD number and 98272 the early temporary one.",
+      "mode": "Digipeater 1k2 (VHF), also CW telemetry",
+      "active": "In commissioning, check https://status.amsat.org"
     },
     {
       "key": "PARUS-6U1",
