@@ -64,6 +64,8 @@ pub struct Needs {
     /// (d) The clock from GPS (0 6 6): one fix after power-on ([`GpsAuto`] drops it once taken).
     pub clock: bool,
     /// (e) The satellite screens open (or under their options) with no fixed position: passes need one.
+    /// W8CPT-SpaceOdyssey950 (R11): or with no clock, fixed position or not: passes need the time too, and the
+    /// radio has none after power-on until a fix (or 0 6 6, or our pages over the link).
     pub sat: bool,
 }
 
@@ -83,7 +85,7 @@ pub fn needs(app: &crate::App, alarm: bool, phone_send: bool) -> Needs {
         screen: matches!(app.screen(), crate::Screen::Gps(_)),
         alarm,
         clock: set.clock_gps,
-        sat: app.sat_open() && !set.fixed_on,
+        sat: app.sat_open() && (!set.fixed_on || app.sat_now().is_none()),
     }
 }
 
@@ -790,7 +792,12 @@ mod tests {
         auto_step(&mut app, &F(false), false, 0);
         assert!(app.gps_cfg().on, "Auto powers the module for the tracker");
         app.settings_mut().fixed_on = true;
-        assert!(!needs(&app, false, false).sat, "the fixed position stands in (GPS-3)");
+        // R11: no clock yet: the GPS is still needed for the time, fixed position or not
+        assert!(app.sat_now().is_none());
+        assert!(needs(&app, false, false).sat, "no clock: Auto powers the module for the time (R11)");
+        app.sat_clock(Some(1_798_600_000), false, None); // the clock's owner gives it a time
+        assert!(app.sat_now().is_some());
+        assert!(!needs(&app, false, false).sat, "the fixed position stands in once there is a clock (GPS-3)");
         app.settings_mut().fixed_on = false;
         app.go_home();
         assert!(!needs(&app, false, false).any(), "the tracker closed");

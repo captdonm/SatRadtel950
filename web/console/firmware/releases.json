@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R11",
+   "version": "0.9.19",
+   "build": "e7679d3+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R11.ffw",
+   "notes": "GPS on Auto now comes on for passes when the radio has no clock, even with a fixed position set | Voice at 4 kHz: about 12 minutes of recording (R10) | Our pages set the radio's clock when they connect (R10) | Last known position stands in until a new fix (R9)"
+  },
+  {
    "release": "R10",
    "version": "0.9.19",
    "build": "413364f+",
