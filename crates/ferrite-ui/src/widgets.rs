@@ -1843,7 +1843,7 @@ impl StatusBar {
 
 /// The status bar's short names ([`squeeze_name`]): a name, its short form, each ended by a NUL.
 const SHORT_NAMES: &str =
-    "Band scope\0Scope\0Busy lock\0Busy\0Bluetooth\0BT\0APRS log\0APRS\0Heard\0APRS\0Smart\0APRS\0\
+    "Band scope\0Scope\0Recorded\0Rec\0Busy lock\0Busy\0Bluetooth\0BT\0APRS log\0APRS\0Heard\0APRS\0Smart\0APRS\0\
      Traffic\0APRS\0Advanced\0Adv\0Backlight\0Disp\0Display\0Disp\0Callsign\0Call\0Channel\0Chan\0\
      Channels\0Chan\0Compose\0New\0Counter\0Freq\0Frequency\0Freq\0DTMF mem\0DTMF\0Decoders\0Dec\0\
      Distress\0DSC\0Event\0Log\0Event log\0Log\0Events\0Log\0Fox hunt\0Fox\0Key test\0Keys\0\

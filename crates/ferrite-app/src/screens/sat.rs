@@ -32,6 +32,12 @@ const PASS: u8 = 1;
 const POINT: u8 = 2;
 /// SAT-14.5: the SSTV picture coming in, drawn as the SSTV screen draws it.
 const PIC: u8 = 3;
+/// W8CPT-SpaceOdyssey950 (R6): the recordings kept (0 on the pass list): ▲▼ one, # deletes it, * deletes all
+/// (each asked twice); the selection is `aos` while it is open.
+pub(crate) const REC: u8 = 4;
+/// On the recordings page, `filter`: a delete asked once (# or * again does it).
+const ARM_ONE: u8 = 1;
+const ARM_ALL: u8 = 2;
 /// `page`'s bit while keyed (the keyed layout, the red bar for the status bar).
 const TX: u8 = 0x80;
 /// No satellite filter.
@@ -65,7 +71,7 @@ impl SatScr {
     /// A pass open (its page, pointing page, keyed, or their options): the downlink tuned (SAT-8). The list and its
     /// alarm picker or options tune none (SAT-1, decision 503).
     pub(crate) fn on_pass(self) -> bool {
-        self.page() != LIST
+        self.page() != LIST && self.page() != REC
     }
 }
 
@@ -289,7 +295,9 @@ impl View for SatScr {
     }
 
     fn title(self, app: &App, b: &mut Buf<10>) {
-        if self.page() == LIST {
+        if self.page() == REC {
+            b.set(b"Recorded");
+        } else if self.page() == LIST {
             b.set(b"Passes");
         } else {
             let n = name_of(app, self.sat);
@@ -305,10 +313,10 @@ impl View for SatScr {
         true
     }
 
-    fn key(self, app: &mut App, e: KeyEvent, _: &impl ChannelStore) {
+    fn key(self, app: &mut App, e: KeyEvent, store: &impl ChannelStore) {
         // SAT-22.1: hold 2 on the pass or pointing page cycles the satellite's uplink power, as hold 2 cycles TX
         // power on home (KEY-11); the same value as the options page's, used from the next key-up.
-        if e.press == Press::Long && e.key == Key::Digit(2) && self.opt == 0 && self.picker == 0 && self.page() != LIST {
+        if e.press == Press::Long && e.key == Key::Digit(2) && self.opt == 0 && self.picker == 0 && self.on_pass() {
             let mut pr = app.sat_data().prefs(self.sat);
             pr.power = (pr.power + 1) % 3;
             set_prefs(app, self.sat, pr);
@@ -341,6 +349,9 @@ impl View for SatScr {
             }
             app.screen = Screen::Sat(s);
             return;
+        }
+        if s.page() == REC {
+            return rec_key(app, s, e.key, store);
         }
         if s.page() == PIC {
             // SAT-14.5: only the ways out: a trim or a transponder changed unseen would spoil the picture
@@ -403,11 +414,29 @@ impl View for SatScr {
                         return;
                     }
                 }
+                // W8CPT-SpaceOdyssey950 (R6): 0 the recordings kept
+                Key::Digit(0) => {
+                    app.screen = Screen::Sat(SatScr { page: REC, filter: 0, aos: 0, ..s });
+                    return;
+                }
                 // BACK on one satellite's passes: all of them again, the selection kept (Alex, Nov 3); then home
                 Key::Exit if s.filter != ALL => s.filter = ALL,
                 Key::Exit => return app.back(),
                 _ => {}
             }
+            app.screen = Screen::Sat(s);
+            return;
+        }
+        // W8CPT-SpaceOdyssey950 (R6): PF2 (SIDE2) on a pass page starts or stops a recording of the downlink
+        if e.key == Key::Side(2) {
+            let mut name = [0u8; 16];
+            if let Some(x) = app.sat_data().sat(s.sat) {
+                let n = x.name();
+                name[..n.len().min(16)].copy_from_slice(&n[..n.len().min(16)]);
+            }
+            let k = name.iter().position(|&b| b == 0).unwrap_or(16);
+            let sstv = app.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv);
+            app.rec_toggle(&name[..k], sstv);
             app.screen = Screen::Sat(s);
             return;
         }
@@ -434,6 +463,9 @@ impl View for SatScr {
             app.show_toast(b"Options", b"after you release PTT", false);
             return true;
         }
+        if self.page() == REC {
+            return false;
+        }
         let Some(p) = target(app, self) else { return false };
         app.screen = Screen::Sat(SatScr { opt: 1, picker: 0, sat: p.sat, aos: if self.page() == LIST { p.aos } else { self.aos }, ..self });
         true
@@ -441,7 +473,7 @@ impl View for SatScr {
 
     fn knob(self, app: &mut App, d: i32, store: &impl ChannelStore) {
         // the list and the options: a row; the pages: the trim (as ◀▶)
-        let key = match (self.page() == LIST || self.opt != 0, d > 0) {
+        let key = match (self.page() == LIST || self.page() == REC || self.opt != 0, d > 0) {
             (true, true) => Key::Down,
             (true, false) => Key::Up,
             (false, true) => Key::Right,
@@ -455,7 +487,7 @@ impl View for SatScr {
     }
 
     fn ptt(self, app: &mut App, down: bool) {
-        if !down || self.page() == LIST {
+        if !down || !self.on_pass() {
             if down {
                 super::nav::transmit(app); // KEY-7 from the list: home, as any screen
             }
@@ -470,7 +502,9 @@ impl View for SatScr {
     }
 
     fn tick(self, app: &mut App, live: &LiveAll) {
-        if self.page() != LIST {
+        if self.page() == REC {
+            // nothing follows a pass here (`aos` is the selection)
+        } else if self.page() != LIST {
             app.sat_follow(self);
         } else if self.opt == 0 {
             // SAT-6: the selection is a pass, not a row: once there is one, rows arriving above it don't move it
@@ -521,6 +555,7 @@ impl View for SatScr {
         }
         match self.page() {
             LIST => layout::list(app, lcd, self),
+            REC => layout::rec_page(app, lcd, self),
             POINT => layout::point(app, lcd, self, cx.live),
             PIC if self.page & TX == 0 => super::sstv::Sstv { send: None }.render(app, lcd, cx),
             _ => layout::pass_page(app, lcd, self, cx.live),
@@ -540,6 +575,14 @@ impl View for SatScr {
             }
         } else if self.picker != 0 {
             hints!("OK" "Set", UD "Choose", "BACK" "Cancel")
+        } else if self.page() == REC {
+            if self.filter == ARM_ONE {
+                hints!("#" "Delete it", "BACK" "Keep")
+            } else if self.filter == ARM_ALL {
+                hints!("*" "Delete all", "BACK" "Keep")
+            } else {
+                hints!("#" "Delete", "*" "All", "BACK" "Back")
+            }
         } else if self.page() == LIST {
             if self.filter != ALL {
                 hints!("OK" "Open", LR "Satellite", "BACK" "All")
@@ -562,8 +605,10 @@ impl View for SatScr {
             }
         } else if self.page() == POINT {
             hints!("PTT" "Talk", "0" "Plot", "BACK" "Back")
+        } else if app.rec_on() {
+            hints!("PF2" "Stop rec", "PTT" "Talk", LR "Trim")
         } else if app.sat.cur.zip(app.sat_now()).is_some_and(|(p, n)| p.up(n)) {
-            hints!("PTT" "Talk", LR "Trim", "1-5" "Mode")
+            hints!("PTT" "Talk", "PF2" "Record", LR "Trim")
         } else {
             let on = app.sat.cur.is_some_and(|p| alarmed(app, &p));
             if on {
@@ -760,4 +805,44 @@ mod tests {
         assert_eq!(m(14_500_004, true), "145.0000");
         assert_eq!(m(14_500_049, false), "145.000");
     }
+}
+
+/// The recordings page's keys (W8CPT-SpaceOdyssey950, R6).
+fn rec_key(app: &mut App, mut s: SatScr, key: Key, store: &impl ChannelStore) {
+    let n = app.rec_items(&mut []);
+    let sel = (s.aos as usize).min(n.saturating_sub(1));
+    let armed = s.filter;
+    s.filter = 0;
+    match key {
+        Key::Up if sel > 0 => s.aos = sel as u32 - 1,
+        Key::Down if sel + 1 < n => s.aos = sel as u32 + 1,
+        Key::Hash if n > 0 && !app.rec_on() => {
+            if armed == ARM_ONE {
+                app.rec_delete(sel, store);
+                s.aos = sel.min(n.saturating_sub(2)) as u32;
+                app.show_toast(b"Recording", b"deleted", false);
+            } else {
+                s.filter = ARM_ONE;
+                app.show_popup(b"Delete this one?", b"# again: delete");
+            }
+        }
+        Key::Star if n > 0 && !app.rec_on() => {
+            if armed == ARM_ALL {
+                app.rec_delete_all();
+                s.aos = 0;
+                app.show_toast(b"Deleting all", b"a few seconds", false);
+            } else {
+                s.filter = ARM_ALL;
+                app.show_popup(b"Delete them all?", b"* again: delete all");
+            }
+        }
+        Key::Menu if n > 0 => app.show_toast(b"Play it", b"on the website (R7)", false),
+        Key::Exit if armed != 0 => {}
+        Key::Exit => {
+            app.screen = Screen::Sat(SatScr { page: LIST, filter: ALL, ..s });
+            return;
+        }
+        _ => {}
+    }
+    app.screen = Screen::Sat(s);
 }

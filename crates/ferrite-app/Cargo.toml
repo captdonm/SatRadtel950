@@ -43,6 +43,7 @@ ufmt.workspace = true
 ferrite-core.workspace = true
 ferrite-ui.workspace = true
 uaprs.workspace = true # smart beaconing (APRS-24)
+satrec.workspace = true # W8CPT-SpaceOdyssey950: the pass recorder
 
 [dev-dependencies]
 ferrite-ui = { workspace = true, features = ["std", "clipcheck", "contrast", "tee"] }

@@ -78,6 +78,7 @@ usstv.workspace = true
 ferrite-ui.workspace = true
 ferrite-app.workspace = true
 ferrite-store.workspace = true
+satrec.workspace = true # W8CPT-SpaceOdyssey950: the pass recorder
 ferrite-radio.workspace = true
 ufmt.workspace = true
 uradio-bus.workspace = true

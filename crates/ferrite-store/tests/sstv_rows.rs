@@ -180,6 +180,7 @@ fn picture(r: &Run, pass: u32) -> (Vec<u16>, u32) {
 /// (Zbit 300 ms, Winbond 400 ms), whatever the save's timing against the row pairs (it moves through the whole 300
 /// ms between them), on a chip that suspends for the UI's reads and on one that makes them wait.
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: the picture slots are the recorder's; rows are not kept"]
 fn robot36_rows_survive_the_slowest_save() {
     let mut erasing = 0;
     for (program_us, erase_us) in [(2_400, 300_000), (3_000, 400_000)] {

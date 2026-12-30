@@ -61,6 +61,7 @@ pub mod remote;
 pub mod sample;
 pub mod sat;
 pub mod sstv;
+pub mod rec;
 pub mod acars;
 pub mod screens;
 pub mod slotctl;
@@ -619,6 +620,8 @@ pub struct App {
     pub(crate) sat: sat::SatUi,
     /// SSTV (chapter 27a): the screen's state and a picture coming in or going out.
     pub sstv: sstv::SstvState,
+    /// W8CPT-SpaceOdyssey950: the pass recorder ([`rec`]).
+    pub rec: rec::Rec,
     /// APRS-6.6: the newest message to you for the message card, and whether it waits for home.
     pub(crate) card: screens::msgcard::Card,
     /// The AX.25 frames a link session sends and hears (LINK-83), and whether it is doing APRS: 1 KB, the price
@@ -765,6 +768,7 @@ impl App {
             satd: None,
             sat: sat::SatUi::new(),
             sstv: sstv::SstvState::default(),
+            rec: rec::Rec::new(),
             card: screens::msgcard::Card::NONE,
             link_frames: frames::Frames::new(),
             fox: screens::fox::FoxState::default(),
@@ -1711,6 +1715,7 @@ impl App {
     pub fn tick(&mut self, now: u32, live: &LiveAll, store: &impl ChannelStore) {
         self.radio.refusals_seen = live.tx.refusals; // TX-50
         self.tick_keys(now, store);
+        self.rec_tick(store); // W8CPT-SpaceOdyssey950: the pass recorder (R6)
         if core::mem::take(&mut self.pack_notice_due) {
             self.show_toast(b"No text pack", by_radio!(b"reinstall the .ffw", rm08 = b"reinstall .ffw"), false); // UPD-22
         }

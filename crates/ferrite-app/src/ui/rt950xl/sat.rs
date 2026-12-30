@@ -721,3 +721,8 @@ pub(super) fn point(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &LiveA
         });
     }
 }
+
+/// W8CPT-SpaceOdyssey950's recordings page (R6): drawn in full on the RT-950 Pro only.
+pub(super) fn rec_page(app: &mut App, lcd: &mut impl Panel, _s: SatScr) {
+    app.empty(lcd, b"Recordings", b"on the RT-950 Pro");
+}

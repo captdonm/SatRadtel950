@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recordings · W8CPT-SpaceOdyssey950</title>
+<link rel="icon" href="/icon-fw.svg" type="image/svg+xml">
+<link rel="icon" href="/icon-fw-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icon-fw-180.png">
+<link rel="manifest" href="/manifest-fw.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#0a0a0a">
+<style>
+  :root { --bg:#0a0a0a; --card:#151515; --line:#2a2a2a; --text:#f2f2f2; --dim:#9a9a9a; --green:#3ddc84;
+          --yellow:#ffd84a; --red:#ff6b6b; --blue:#5aa9ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:600 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header, main { max-width:900px; margin:auto; padding:0 20px; }
+  header { padding-top:20px; }
+  h1 { margin:0; font-size:26px; } h1 .g { color:var(--green); } h1 .y { color:var(--yellow); }
+  .sub { color:var(--dim); font-weight:500; margin:4px 0 0; }
+  nav.top { margin-top:8px; } nav.top a { color:var(--blue); text-decoration:none; margin-right:16px; }
+  .steps { display:flex; gap:6px; margin:18px 0 12px; flex-wrap:wrap; }
+  .steps span { flex:1; min-width:96px; text-align:center; font-size:12px; color:var(--dim); border-top:4px solid #2a2a2a; padding-top:6px; }
+  .steps span.on { color:var(--text); border-color:var(--green); } .steps span.done { color:var(--green); border-color:#1f6b40; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h2 { margin:0 0 4px; font-size:20px; } .step-n { color:var(--green); font-size:13px; letter-spacing:.08em; }
+  button { font:700 15px system-ui, "Segoe UI", sans-serif; border:0; border-radius:8px; padding:10px 16px; background:var(--green); color:#000; cursor:pointer; }
+  button.ghost { background:#262626; color:var(--text); } button.warn { background:var(--yellow); }
+  button:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+  .radio-pick { display:flex; gap:14px; align-items:center; border:2px solid var(--green); border-radius:10px; padding:12px 14px; margin-top:10px; background:#0f1f14; }
+  .radio-pick img { width:54px; height:54px; border-radius:10px; }
+  .tag { display:inline-block; padding:0 7px; border-radius:4px; font-size:12px; background:#123d24; color:var(--green); margin-left:6px; }
+  .msg { margin-top:12px; font-weight:500; white-space:pre-wrap; }
+  .ok { color:var(--green); } .warnt { color:var(--yellow); } .bad { color:var(--red); } .dim { color:var(--dim); font-weight:500; }
+  ul.need li, ol li { margin:6px 0; font-weight:500; } label.chk { display:flex; gap:10px; align-items:flex-start; margin-top:12px; font-weight:600; }
+  input[type=checkbox] { width:20px; height:20px; accent-color:var(--green); margin-top:2px; flex:none; }
+  .ver { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:10px; cursor:pointer; }
+  .ver.sel { border-color:var(--green); background:#0f1f14; } .ver b { color:var(--yellow); }
+  progress { width:100%; height:16px; accent-color:var(--green); margin-top:8px; }
+  .log { background:#0a0a0a; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:12px; max-height:220px;
+         overflow:auto; font:500 13px ui-monospace, Consolas, monospace; white-space:pre-wrap; color:#cfcfcf; }
+  .nav { display:flex; justify-content:space-between; margin-top:16px; gap:10px; flex-wrap:wrap; }
+  .foot { display:flex; gap:16px; margin:16px 0 30px; } .foot a { color:var(--dim); font-weight:500; }
+  .box { border-radius:8px; padding:10px 14px; margin-top:12px; font-weight:500; }
+  .box.y { background:#2b2400; border:1px solid #5a4a00; color:var(--yellow); } .box.r { background:#2b0f0f; border:1px solid #5a2020; color:#ffb4b4; }
+  code { background:#262626; padding:1px 5px; border-radius:4px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; margin-top:12px; font-weight:500; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--dim); font-size:13px; font-weight:600; }
+  td button { padding:6px 10px; font-size:13px; margin-right:6px; }
+  audio { width:100%; margin-top:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="g">W8CPT-SpaceOdyssey950</span> <span class="y">Recordings</span></h1>
+  <div class="sub">The passes your radio recorded (PF2 on a pass page): listen here or save them as WAV files.</div>
+  <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="/update.html">⬆ Install firmware</a><a href="/guide.html">📖 Guides</a></nav>
+</header>
+<main>
+  <section class="card" style="margin-top:16px">
+    <h2>1 · Connect the radio</h2>
+    <ol>
+      <li>Radio on, programming cable in, Ferrite Console closed (only one program can use the cable).</li>
+      <li>Not recording on the radio (PF2 stops it).</li>
+      <li>Press <b>Connect</b> and pick the cable's port.</li>
+    </ol>
+    <div class="row"><button id="connect">Connect</button><span id="state" class="dim"></span></div>
+    <div class="msg" id="msg"></div>
+  </section>
+  <section class="card" style="margin-top:16px" id="listCard" hidden>
+    <h2>2 · Your recordings</h2>
+    <div class="dim">Reading takes about 15 seconds a minute of voice over the cable. Deleting is on the radio: Satellites › 0 Recorded › # (one) or * (all).</div>
+    <table><thead><tr><th>Satellite</th><th>When (your time)</th><th>Kind</th><th>Length</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <progress id="prog" value="0" max="1" hidden></progress>
+    <audio id="player" controls hidden></audio>
+    <div class="row"><button class="ghost" id="reload">Read the list again</button></div>
+  </section>
+  <div class="foot"><a href="https://github.com/captdonm/SatRadtel950/issues" target="_blank" rel="noopener">Report a problem</a></div>
+</main>
+
+<script type="module">
+import { Link, serialPort } from "./link.js";
+import * as R from "./recordings.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const st = { port: null, link: null, read: null, items: [], busy: false, cache: new Map() };
+const say = (t, cls = "") => { $("msg").className = "msg " + cls; $("msg").textContent = t; };
+const mmss = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+async function connect() {
+  try {
+    $("connect").disabled = true;
+    say("Connecting…");
+    st.port ??= await serialPort();
+    st.link = new Link(st.port);
+    const v = await st.link.start("SpaceOdyssey950 Recordings");
+    $("state").textContent = `Connected: ${v}`;
+    st.read = R.linkReader(st.link);
+    await list();
+  } catch (e) {
+    say(`Couldn't connect: ${e.message}`, "bad");
+    try { await st.port?.close(); } catch { /* closed */ }
+    st.port = null;
+    $("connect").disabled = false;
+  }
+}
+
+async function list() {
+  if (st.busy) return;
+  st.busy = true;
+  try {
+    say("Reading the list…");
+    st.items = (await R.scan(st.read)).filter((e) => !e.deleted && e.samples > 0);
+    st.cache.clear();
+    $("listCard").hidden = false;
+    $("rows").innerHTML = st.items.length ? st.items.map((e, i) => `<tr>
+        <td>${esc(e.sat || "?")}</td>
+        <td>${e.utc === R.NO_TIME ? '<span class="dim">no clock</span>' : esc(new Date(e.utc * 1000).toLocaleString())}</td>
+        <td>${e.kind}${e.finished ? "" : ' <span class="warnt">(cut short)</span>'}</td>
+        <td>${mmss(e.ms)}</td>
+        <td><button data-play="${i}">▶ Play</button><button class="ghost" data-save="${i}">Save WAV</button></td></tr>`).join("")
+      : '<tr><td colspan="5" class="dim">No recordings on the radio.</td></tr>';
+    say(`${st.items.length} recording${st.items.length === 1 ? "" : "s"} on the radio.`, "ok");
+  } catch (e) {
+    say(`Reading failed: ${e.message}`, "bad");
+  } finally {
+    st.busy = false;
+  }
+}
+
+async function wavOf(i) {
+  if (st.cache.has(i)) return st.cache.get(i);
+  const e = st.items[i];
+  $("prog").hidden = false;
+  const t0 = Date.now();
+  const x = await R.samples(st.read, e, (d, n) => {
+    $("prog").value = d / n;
+    const left = Math.round((Date.now() - t0) / d * (n - d) / 1000);
+    say(`Reading ${e.sat} from the radio… ${Math.round(100 * d / n)} % (about ${left} s left)`);
+  });
+  $("prog").hidden = true;
+  const blob = new Blob([R.wav(x, e.rate)], { type: "audio/wav" });
+  st.cache.set(i, blob);
+  return blob;
+}
+
+$("rows").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b || st.busy) return;
+  st.busy = true;
+  try {
+    const i = Number(b.dataset.play ?? b.dataset.save);
+    const blob = await wavOf(i);
+    const url = URL.createObjectURL(blob);
+    if (b.dataset.play !== undefined) {
+      $("player").hidden = false;
+      $("player").src = url;
+      await $("player").play();
+      say(`Playing ${st.items[i].sat}.`, "ok");
+    } else {
+      const a = document.createElement("a");
+      a.href = url; a.download = R.fileName(st.items[i]); a.click();
+      say(`Saved ${a.download} (your Downloads folder).`, "ok");
+    }
+  } catch (e) {
+    $("prog").hidden = true;
+    say(`Reading failed: ${e.message}`, "bad");
+  } finally {
+    st.busy = false;
+  }
+});
+$("connect").addEventListener("click", connect);
+$("reload").addEventListener("click", list);
+</script>
+</body>
+</html>

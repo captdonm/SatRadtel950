@@ -957,3 +957,8 @@ fn point_freq_short(lcd: &mut impl Panel, f: &Buf<16>, r: &Buf<16>, c: u16) {
         lcd.text4(PT_X + 4, Y + 52, r.as_bytes(), &TITLE, c, BG);
     });
 }
+
+/// W8CPT-SpaceOdyssey950's recordings page (R6): drawn in full on the RT-950 Pro only.
+pub(super) fn rec_page(app: &mut App, lcd: &mut impl Panel, _s: SatScr) {
+    app.empty(lcd, b"Recordings", b"on the RT-950 Pro");
+}

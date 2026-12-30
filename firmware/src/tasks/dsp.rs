@@ -568,6 +568,8 @@ pub async fn task() {
     let mut sq_at: Option<embassy_time::Instant> = None;
     let mut heard = false; // APRS-56.4: the demodulator's carrier detect at the last block
     let mut since_cap: Option<u32> = None; // APRS-56.4: decoder samples since the capture began, until data is heard
+    // W8CPT-SpaceOdyssey950 (R6): the pass recorder's resampler while recording
+    let mut rec: Option<satrec::resample::Resampler> = None;
     loop {
         // TERM-33's signal only in a `tx` bench build: the others never wait on it, nor carry its generators.
         #[cfg(all(feature = "tx", feature = "bench"))]
@@ -586,8 +588,15 @@ pub async fn task() {
         };
         match select4(DSP.receive(), half, select(AFSK_TX.go.wait(), SSTV_TX.wait()), test).await {
             Either4::First(DspCmd::SstvForce(vis)) => slot.sstv_force(vis, sstv_found),
-            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_))) => {
+            Either4::First(cmd @ (DspCmd::Decoder(_) | DspCmd::Audio(_) | DspCmd::Meter(_) | DspCmd::Squelch(_) | DspCmd::Sstv(_) | DspCmd::Acars(_) | DspCmd::Cw(_) | DspCmd::Record(_))) => {
                 match cmd {
+                    DspCmd::Record(k) => {
+                        rec = match k {
+                            0 => None,
+                            8 => Some(satrec::resample::Resampler::new(satrec::Codec::Adpcm8k)),
+                            _ => Some(satrec::resample::Resampler::new(satrec::Codec::Adpcm5k)),
+                        };
+                    }
                     DspCmd::Sstv(on) => sstv = on,
                     DspCmd::Acars(on) => acars = on,
                     DspCmd::Cw(s) => cw = s,
@@ -642,7 +651,7 @@ pub async fn task() {
                     slot.set(Claim::None, kind);
                 }
                 // PWR-26.9: AFSK only while the APRS slot's squelch is open, and its tail; the pager decoder always
-                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on; #[cfg(feature = "usb-audio")] let want = want || crate::board::rx_tap_on(); // LINK-78: the RM-08's USB sound card
+                let want = claim != Claim::None || kind != DecoderKind::Off && (kind != DecoderKind::Afsk || sq || tail != 0) || listen != 0 || meter_on || rec.is_some(); #[cfg(feature = "usb-audio")] let want = want || crate::board::rx_tap_on(); // LINK-78: the RM-08's USB sound card
                 if want && !capturing {
                     clock::for_audio().await; // PWR-26.4: the speed first, never under a running capture
                     adc::init();
@@ -683,7 +692,7 @@ pub async fn task() {
                 // PWR-26.9: the squelch shut and its tail done: AFSK's capture stops (the build's speed may go)
                 if tail != 0 {
                     tail -= 1; #[cfg(feature = "usb-audio")] if tail == 0 && crate::board::rx_tap_on() { tail = 1; } // LINK-78: held while the USB sound card streams
-                    if tail == 0 && !sq && running == DecoderKind::Afsk && listen == 0 && !meter_on {
+                    if tail == 0 && !sq && running == DecoderKind::Afsk && listen == 0 && !meter_on && rec.is_none() {
                         audio::capture_stop();
                         capturing = false;
                         continue;
@@ -753,6 +762,14 @@ pub async fn task() {
                     #[cfg(feature = "bench")]
                     Stream::Raw(r) => r.chunk(&out[..n]),
                 } #[cfg(feature = "usb-audio")] if let Some(tap) = crate::board::RX_TAP { tap(&out[..n]) } // LINK-78
+                // W8CPT-SpaceOdyssey950 (R6): the recorder's samples (a full ring drops them, counted there)
+                if let Some(r) = &mut rec {
+                    for &x in &out[..n] {
+                        r.push(x, |y| {
+                            let _ = ferrite_core::rec::SAMPLES.push(y);
+                        });
+                    }
+                }
                 feed(&mut slot, &out[..n], lvl.0.max(lvl.1), &mut heard, &mut since_cap);
                 #[cfg(feature = "bench")]
                 WORK_MAX_US.fetch_max(crate::hal::time::cycles().wrapping_sub(t0) / mhz, Relaxed);

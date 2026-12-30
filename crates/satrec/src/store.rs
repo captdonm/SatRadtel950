@@ -12,8 +12,9 @@ use crate::flash::{Flash, FlashError};
 use crate::header::{self, Meta, Tail};
 use crate::{Codec, PAGE, SECTOR};
 
-/// The most recordings kept track of (a recording is at least one sector).
-pub const MAX: usize = 64;
+/// The most recordings kept track of (a recording is at least one sector; 24 keeps the index under 1 KB of the
+/// radio's RAM).
+pub const MAX: usize = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {

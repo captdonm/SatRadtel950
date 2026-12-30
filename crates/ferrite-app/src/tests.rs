@@ -209,6 +209,11 @@ fn ram_is_small() {
     // The link's band scope (LINK-84.1: a head's step and bars, 4 bytes): 8 with padding on the RM-08, in what padding
     // there was elsewhere.
     let most = 2664 + 680 + 240 + 160 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // W8CPT-SpaceOdyssey950 (R6): the pass recorder (its index of 24 recordings, the writer, the flash ops waiting)
+    let r = core::mem::size_of::<crate::rec::Rec>();
+    std::println!("Rec: {r} bytes");
+    assert!(r <= 1600, "Rec is {r} bytes");
+    let most = most + r;
     assert!(n <= most, "App is {n} bytes");
     let s = core::mem::size_of::<crate::settings::Settings>();
     std::println!("Settings: {s} bytes");

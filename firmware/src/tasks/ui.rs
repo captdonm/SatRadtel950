@@ -745,6 +745,7 @@ pub async fn task() {
     // PWR-26.11: the slots' squelch as last seen (a change is an urgent redraw). WATCH-17.4 (bench): when it changed
     // until the screen next drew, the cable log's "squelch to screen".
     let mut sq_was = 0u8;
+    let mut rec_khz = 0u8; // W8CPT-SpaceOdyssey950 (R6): the rate the DSP task records at
     #[cfg(feature = "bench")]
     let mut sq_at = None::<u32>;
     // PWR-24.9: since when Low Power Mode has been on (None: off).
@@ -1637,7 +1638,12 @@ pub async fn task() {
         #[cfg(feature = "bench")]
         let tc = crate::hal::time::cycles();
         ui_mark(ferrite_core::hangmark::ui::TICK);
-        app.tick(now_ms(), &live, store); #[cfg(feature = "usb-audio")] crate::tasks::link::link_pass(app.head_audio(live.tx.keyed), app.speaker_off()); // LINK-13.2, LINK-82
+        app.tick(now_ms(), &live, store);
+        // W8CPT-SpaceOdyssey950 (R6): the recorder's rate to the DSP task when it changes
+        let rk = app.rec_rate_khz();
+        if rk != rec_khz && crate::chan::DSP.try_send(ferrite_core::msg::DspCmd::Record(rk)).is_ok() {
+            rec_khz = rk;
+        } #[cfg(feature = "usb-audio")] crate::tasks::link::link_pass(app.head_audio(live.tx.keyed), app.speaker_off()); // LINK-13.2, LINK-82
         #[cfg(feature = "bench")]
         PASS[7].fetch_add(crate::hal::time::cycles().wrapping_sub(tc), Relaxed);
         // SAT-6: satellite passes predicted in time slices of SAT_SLICE_US between keys and redraws (CPU-bound, not

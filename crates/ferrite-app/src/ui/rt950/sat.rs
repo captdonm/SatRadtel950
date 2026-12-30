@@ -349,6 +349,13 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
     if !app.sat.by_gps {
         lines[3].set(b"time \xc2\xb11 min"); // SAT-5
     }
+    // W8CPT-SpaceOdyssey950 (R6): recording (PF2), in red where the last line goes
+    let rec = app.rec_on();
+    if rec {
+        let t = app.rec_secs();
+        lines[3] = Buf::new();
+        let _ = uwrite!(lines[3], "REC {}:{}{}", t / 60, if t % 60 < 10 { "0" } else { "" }, t % 60);
+    }
     if app.dirty(2, Mix::new().b(head).n(secs).b(lines[0].as_bytes()).b(lines[1].as_bytes()).b(lines[2].as_bytes()).b(lines[3].as_bytes()).get()) {
         ferrite_ui::canvas::banded(lcd, 128, 24, 112, 122, BG, |lcd| {
             lcd.text4(128, 38, head, &UI_12, SUB, BG);
@@ -356,7 +363,7 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
                 big_time(lcd, 128, 70, secs, &DIG_26, c);
             }
             for (i, b) in lines.iter().enumerate() {
-                let col = if i == 3 { AMBER } else if up && i < 2 { TEXT } else { SUB };
+                let col = if i == 3 && rec { RED } else if i == 3 { AMBER } else if up && i < 2 { TEXT } else { SUB };
                 lcd.text4(128, 92 + i as i32 * 17, b.as_bytes(), &UI_12, col, BG);
             }
         });
@@ -715,6 +722,94 @@ pub(super) fn point(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &LiveA
             arrow(lcd, 14, 276, false, GREEN);
             lcd.text4(30, 289, f.as_bytes(), &UI_15B, TEXT, BG);
             w::field(lcd, 128, 100, 272, 296, 289, r.as_bytes(), &w::st(&UI_15B, if p.up(now) { GREEN } else { AMBER }, BG, Align::Right));
+        });
+    }
+}
+
+// ---- W8CPT-SpaceOdyssey950: the recordings kept (R6) ----
+
+/// The recordings page: what is kept, oldest first, and the time left.
+pub(super) fn rec_page(app: &mut App, lcd: &mut impl Panel, s: SatScr) {
+    let mut items = [None; ROWS];
+    let n = app.rec_items(&mut []);
+    let sel = (s.aos as usize).min(n.saturating_sub(1));
+    let top = sel.saturating_sub(ROWS - 1);
+    // the items on the page (the index's, from `top`)
+    let mut all = [None; satrec::store::MAX];
+    app.rec_items(&mut all);
+    for (k, it) in items.iter_mut().enumerate() {
+        *it = all.get(top + k).copied().flatten();
+    }
+    let mut l = Buf::<32>::new();
+    let left = app.rec_left_secs(false);
+    match left {
+        Some(t) => {
+            let _ = uwrite!(l, "{} kept \u{b7} {}:{}{} left", n, t / 60, if t % 60 < 10 { "0" } else { "" }, t % 60);
+        }
+        None => l.set(b"Reading the storage\x2e\x2e\x2e"),
+    }
+    if app.rec_wiping() {
+        l.set(b"Deleting all\x2e\x2e\x2e");
+    }
+    if app.dirty(1, Mix::new().b(l.as_bytes()).get()) {
+        w::field(lcd, 8, 224, 22, 40, 34, l.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Left) });
+    }
+    if n == 0 {
+        if app.dirty(15, Mix::new().n(app.rec.ver as u32).n(1).get()) {
+            app.forget(2, 12);
+            lcd.fill(0, 40, 240, 260, BG);
+            app.empty(lcd, b"No recordings", b"PF2 on a pass page records");
+        }
+        return;
+    }
+    if app.dirty(2, 1) {
+        lcd.fill(0, 40, 240, 18, BG);
+        for (t, x) in [(&b"Satellite"[..], 8), (b"When", 112), (b"Length", 184)] {
+            lcd.text4_rows(x, 51, t, &UI_12, DIM, BG, 40, 56);
+        }
+        lcd.fill(0, 56, 240, 1, LINE);
+        app.drawn.hash[15] = 0;
+    }
+    for (k, it) in items.iter().enumerate() {
+        let y = ROW_Y + k as i32 * ROW_H;
+        let is_sel = top + k == sel;
+        let mut when = Buf::<12>::new();
+        let mut len = Buf::<8>::new();
+        let mut nm = Buf::<16>::new();
+        if let Some(it) = it {
+            let k = it.sat.iter().position(|&b| b == 0).unwrap_or(16);
+            nm.set(&it.sat[..k]);
+            if it.utc != satrec::header::NO_TIME {
+                let (_, mo, d, _, _) = satrec::play::utc_parts(it.utc);
+                let mut t = Buf::<8>::new();
+                hhmm(app, it.utc, &mut t);
+                let _ = uwrite!(when, "{}/{} ", mo, d);
+                when.push(t.as_bytes());
+            } else {
+                when.set(b"no clock");
+            }
+            let secs = it.ms / 1000;
+            let _ = uwrite!(len, "{}:{}{}", secs / 60, if secs % 60 < 10 { "0" } else { "" }, secs % 60);
+        }
+        let h = Mix::new().b(nm.as_bytes()).b(when.as_bytes()).b(len.as_bytes()).n(is_sel as u32 | (it.is_some_and(|i| i.sstv) as u32) << 1).get();
+        if !app.dirty(3 + k, h) {
+            continue;
+        }
+        let bg = if is_sel { FOCUS } else { BG };
+        let rw = w::CUE_X - 2;
+        ferrite_ui::canvas::banded(lcd, 0, y, rw, ROW_H, BG, |lcd| {
+            lcd.fill(0, y, rw, ROW_H - 1, bg);
+            lcd.fill(0, y + ROW_H - 1, rw, 1, rgb565(0x1B, 0x1F, 0x25));
+            if it.is_none() {
+                return;
+            }
+            if is_sel {
+                lcd.fill(0, y, 3, ROW_H - 1, BLUE);
+            }
+            let b = y + 15;
+            w::field(lcd, 8, 100, y, y + ROW_H - 1, b, nm.as_bytes(), &w::st(&UI_12B, TEXT, bg, Align::Left));
+            w::field(lcd, 112, 70, y, y + ROW_H - 1, b, when.as_bytes(), &w::st(&UI_12, TEXT, bg, Align::Left));
+            w::field(lcd, 184, rw - 186, y, y + ROW_H - 1, b, len.as_bytes(), &w::st(&UI_12, TEXT, bg, Align::Left));
         });
     }
 }

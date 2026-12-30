@@ -974,6 +974,17 @@ pub trait Data {
         false
     }
 
+    /// W8CPT-SpaceOdyssey950's recorder: the bytes held in `ferrite_core::rec::PAGES` at `i` programmed at `addr`
+    /// (inside one page) and freed then (false: not taken, still the caller's).
+    fn rec_page(&self, _addr: u32, _i: u8) -> bool {
+        false
+    }
+
+    /// The recorder: the 4 KB sector at `addr` erased (false: no room in the queue, or no flash here).
+    fn rec_erase(&self, _addr: u32) -> bool {
+        false
+    }
+
     /// UPD-16 (decision 333): the layout the chip's data is in when it isn't this firmware's, or the radio is
     /// being written raw (LINK-61): then nothing is read or written by the store until a restart; 0 otherwise.
     fn layout_found(&self) -> u16 {

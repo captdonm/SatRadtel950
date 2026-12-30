@@ -401,6 +401,9 @@ pub enum DspCmd {
     /// DEC-25: the slot whose squelch is open, for the CW decoder ([`DecoderKind::Cw`]: the capture runs while
     /// it is set), or [`CW_NONE`]. The Radio task sends it while 0 4 6 is on.
     Cw(u8),
+    /// W8CPT-SpaceOdyssey950 (R6): record the decoders' samples at this rate (kHz: 5 or 8) into
+    /// [`crate::rec::SAMPLES`], or stop (0); the capture runs for it too.
+    Record(u8),
 }
 
 /// [`DspCmd::Cw`]: no slot to decode.

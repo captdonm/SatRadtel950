@@ -66,6 +66,7 @@ pub mod rxmeter;
 pub mod synthfsk;
 pub mod threadloop;
 pub mod reader;
+pub mod rec;
 pub mod restore;
 pub mod rxaudio;
 pub mod rxlevel;
@@ -111,7 +112,7 @@ pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// still knows the radio for backups.
 pub const EDITION: &str = "W8CPT-SpaceOdyssey950";
 /// Its release: one up for every release W8CPT publishes (R1, R2, ...), whatever Ferrite it is built on.
-pub const RELEASE: &str = "R5";
+pub const RELEASE: &str = "R7";
 
 /// The build (SELF-5): the git commit, short, "+" when built from uncommitted changes (build.rs).
 pub const BUILD: &str = env!("FERRITE_BUILD");
