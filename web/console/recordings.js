@@ -116,6 +116,25 @@ export function ulawDecode(u) {
 export async function samples(read, e, progress = () => {}) {
   const c = CODECS[e.codec];
   const out = new Int16Array(e.samples);
+  if (read.many) {
+    // R11c: every page's bytes asked for at once (pipelined), then decoded
+    const spans = [];
+    for (let left = e.samples, p = e.at + PAGE; left > 0; left -= c.perPage, p += PAGE) {
+      const want = Math.min(left, c.perPage);
+      spans.push([addr(p), e.codec === 1 ? want : 4 + Math.ceil(want / 2)]);
+    }
+    const pages = await read.many(spans, (d, n) => progress(Math.round(d / n * spans.length), spans.length));
+    let o = 0, left = e.samples;
+    for (const b of pages) {
+      const want = Math.min(left, c.perPage);
+      const page = new Uint8Array(PAGE);
+      page.set(b);
+      if (e.codec === 1) for (let i = 0; i < want; i++) out[o + i] = ulawDecode(page[i]);
+      else decodeAdpcmPage(page, want, out, o);
+      o += want; left -= want;
+    }
+    return out;
+  }
   let left = e.samples, o = 0, p = e.at + PAGE, k = 0;
   while (left > 0) {
     const want = Math.min(left, c.perPage);
@@ -160,6 +179,25 @@ export function playable(e, x) {
   return out;
 }
 
+// R11d: 4 and 5 kHz recordings made 8 kHz for playing (phones play some low rates as silence), linear; [samples, rate].
+export function to8k(x, rate) {
+  if (rate >= 8000) return [x, rate];
+  const n = Math.floor(x.length * 8000 / rate), out = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i * rate / 8000, k = Math.floor(t), f = t - k;
+    const a = x[k] ?? 0, b = x[k + 1] ?? a;
+    out[i] = Math.round(a + (b - a) * f);
+  }
+  return [out, 8000];
+}
+
+// The loudest sample, as a percentage of full scale (a recording of silence shows 0-1 %).
+export function peak(x) {
+  let m = 0;
+  for (const v of x) m = Math.max(m, Math.abs(v));
+  return Math.round(m * 100 / 32768);
+}
+
 // A 16-bit mono WAV file of the samples.
 export function wav(x, rate) {
   const b = new ArrayBuffer(44 + x.length * 2), v = new DataView(b);
@@ -184,6 +222,33 @@ export function fileName(e) {
 
 // The link's DATA_READ (op 0: address, length) as `read`, BUSY retried.
 export function linkReader(link) {
+  // R11: over Bluetooth, 64 bytes a request (the list's header reads went through, the 232-byte reads didn't come back)
+  const most = link.port?.slow ? 64 : 232;
+  const one = linkRead(link);
+  const read = async (a, n) => {
+    if (n <= most) return one(a, n);
+    const out = new Uint8Array(n);
+    for (let o = 0; o < n; o += most) out.set(await one(a + o, Math.min(most, n - o)), o);
+    return out;
+  };
+  // R11c: many spans at once, pipelined ([[addr, len]] -> [Uint8Array]), each span cut to `most`
+  read.many = async (spans, progress = () => {}) => {
+    const parts = [];
+    spans.forEach(([a, n], k) => { for (let o = 0; o < n; o += most) parts.push([k, o, a + o, Math.min(most, n - o)]); });
+    const payloads = parts.map(([, , a, n]) => Uint8Array.of(0, a & 0xff, (a >> 8) & 0xff, (a >> 16) & 0xff, (a >>> 24) & 0xff, n));
+    // R11e: one at a time: several in flight lost answers over the radio's Bluetooth (Dec 30), and the cable is quick anyway
+    const got = await link.pipeline(0x61, payloads, 1, progress);
+    const out = spans.map(([, n]) => new Uint8Array(n));
+    parts.forEach(([k, o, , n], i) => {
+      if (got[i].rest.length !== n) throw new Error(`the radio answered ${got[i].rest.length} bytes, not ${n}`);
+      out[k].set(got[i].rest, o);
+    });
+    return out;
+  };
+  return read;
+}
+
+function linkRead(link) {
   return async (a, n) => {
     const payload = Uint8Array.of(0, a & 0xff, (a >> 8) & 0xff, (a >> 16) & 0xff, (a >>> 24) & 0xff, n);
     for (let tries = 0; ; tries++) {

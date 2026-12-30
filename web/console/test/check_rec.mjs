@@ -8,12 +8,16 @@ const img = new Uint8Array(readFileSync(`${dir}/rec_image.bin`));
 const ref = JSON.parse(readFileSync(`${dir}/rec_ref.json`, "utf8"));
 let reads = 0;
 const read = async (a, n) => { if (n < 1 || n > 232) throw new Error(`read of ${n}`); reads++; return img.slice(a, a + n); };
+// R11c: the pipelined path too (samples() takes read.many when it is there)
+const readMany = Object.assign(async (a, n) => read(a, n), { many: async (spans) => Promise.all(spans.map(([a, n]) => img.slice(a, a + n))) });
 const got = await R.scan(read);
 if (got.length !== ref.length) throw new Error(`${got.length} recordings, satrec ${ref.length}`);
 for (let i = 0; i < ref.length; i++) {
   const g = got[i], r = ref[i];
   for (const k of ["at", "sat", "samples", "deleted", "finished", "codec"]) if (g[k] !== r[k]) throw new Error(`#${i} ${k}: ${g[k]} != ${r[k]}`);
   const x = await R.samples(read, g);
+  const x2 = await R.samples(readMany, g);
+  if (x2.length !== x.length || x2.some((v, j) => v !== x[j])) throw new Error(`#${i}: the pipelined path differs`);
   if (x.length !== r.data.length) throw new Error(`#${i}: ${x.length} samples`);
   for (let j = 0; j < x.length; j++) if (x[j] !== r.data[j]) throw new Error(`#${i} sample ${j}: ${x[j]} != ${r.data[j]}`);
   const p = R.playable(g, x);

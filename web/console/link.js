@@ -87,7 +87,7 @@ export class Link {
 
   // R10: the radio's clock set to this computer's (UTC seconds); the radio's answer, {utc, source}, or null.
   async setClock(utc = Math.floor(Date.now() / 1000)) {
-    const a = await this.ask(0x63, Uint8Array.of(utc & 0xff, (utc >> 8) & 0xff, (utc >> 16) & 0xff, (utc >>> 24) & 0xff), 1500);
+    const a = await this.ask(0x63, Uint8Array.of(utc & 0xff, (utc >> 8) & 0xff, (utc >> 16) & 0xff, (utc >>> 24) & 0xff), this.port.slow ? 6000 : 1500);
     if (a.status !== 0 || a.rest.length < 5) return null;
     const r = a.rest;
     return { utc: (r[0] | (r[1] << 8) | (r[2] << 16) | (r[3] << 24)) >>> 0, source: r[4] };
@@ -97,12 +97,46 @@ export class Link {
   // (official Ferrite, or our R8 and before).
   async edition() {
     try {
-      const a = await this.ask(0x7e, new Uint8Array(0), 1500);
+      const a = await this.ask(0x7e, new Uint8Array(0), this.port.slow ? 6000 : 1500);
       if (a.status !== 0) return null;
       const r = a.rest, n = r[0], m = r[1 + n];
       const td = new TextDecoder();
       return { edition: td.decode(r.slice(1, 1 + n)), release: td.decode(r.slice(2 + n, 2 + n + m)) };
     } catch { return null; }
+  }
+
+  // R11c: several requests of one type in flight at once (up to `depth`), their answers matched by seq and returned in
+  // order: over Bluetooth each answer's round trip is most of the time, so a window keeps the link busy. A request with
+  // no answer in time is asked again alone; BUSY is waited out. `progress(done, total)` as answers arrive.
+  async pipeline(ty, payloads, depth = 4, progress = () => {}) {
+    const out = new Array(payloads.length);
+    const wait = this.port.slow ? 6000 : 2500;
+    let next = 0, done = 0;
+    const flying = new Map(); // seq -> [index, sent at]
+    while (done < payloads.length) {
+      while (flying.size < depth && next < payloads.length) {
+        const seq = await this.send(ty, payloads[next]);
+        flying.set(seq, [next++, Date.now()]);
+      }
+      for (const a of await this.answers(50)) {
+        const f = a.type === (ty | 0x80) && flying.get(a.seq);
+        if (!f) continue;
+        flying.delete(a.seq);
+        if (a.status === 0) { out[f[0]] = a; done++; progress(done, payloads.length); continue; }
+        // busy or pending: asked again alone, waited out as ask() does
+        const b = await this.ask(ty, payloads[f[0]]);
+        if (b.status !== 0) throw new RadioError(b.status, b.rest);
+        out[f[0]] = b; done++; progress(done, payloads.length);
+      }
+      for (const [seq, [i, at]] of [...flying]) {
+        if (Date.now() - at < wait) continue;
+        flying.delete(seq);
+        const b = await this.ask(ty, payloads[i]);
+        if (b.status !== 0) throw new RadioError(b.status, b.rest);
+        out[i] = b; done++; progress(done, payloads.length);
+      }
+    }
+    return out;
   }
 
   async send(ty, payload) {
@@ -134,7 +168,7 @@ export class Link {
     return out;
   }
 
-  async ask(ty, payload = new Uint8Array(0), timeoutMs = 2500) {
+  async ask(ty, payload = new Uint8Array(0), timeoutMs = this.port.slow ? 6000 : 2500) {
     for (let tries = 0; tries < 40; tries++) {
       const seq = await this.send(ty, payload);
       const end = Date.now() + timeoutMs;
@@ -229,6 +263,65 @@ export async function serialPort() {
       try { await reader.cancel(); } catch { /* already closed */ }
       reader.releaseLock(); writer.releaseLock();
       await sp.close();
+    },
+  };
+}
+
+// W8CPT-SpaceOdyssey950 (R11): the radio's Bluetooth as a port, for a phone (Chrome on Android) or a computer. The
+// BT513 module: service FFE0, characteristic FFE1 (write without response, notify), 20-byte writes 25 ms apart, as
+// Ferrite Console does it (LINK-25); FF31's one write unlocks 115200 for this connection (LINK-15.1).
+export async function bluetoothPort() {
+  if (!navigator.bluetooth) throw new Error("this browser has no Bluetooth: use Chrome on Android, or Chrome or Edge on a computer");
+  const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [0xffe0] }] });
+  const server = await Promise.race([dev.gatt.connect(), sleep(15000).then(() => { throw new Error("the radio didn't answer the Bluetooth connection"); })]);
+  const svc = await server.getPrimaryService(0xffe0);
+  const ch = await svc.getCharacteristic(0xffe1);
+  let got = [], wake = null, gone = false;
+  ch.addEventListener("characteristicvaluechanged", (e) => {
+    const v = e.target.value;
+    got.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
+    wake?.();
+  });
+  dev.addEventListener("gattserverdisconnected", () => { gone = true; wake?.(); });
+  await ch.startNotifications();
+  // the speed unlock (its "!!!!" answer comes on FFE1; the link skips what isn't a frame)
+  try {
+    const c = await svc.getCharacteristic(0xff31);
+    const token = new Uint8Array(20);
+    token.set([0x3f, 0x3f, 0x3f, 0x3f, 0x02]);
+    crypto.getRandomValues(token.subarray(5));
+    await c.writeValue(token);
+  } catch { /* an older module: slower, still works */ }
+  let queue = Promise.resolve();
+  return {
+    name: "bluetooth",
+    slow: true,
+    write(b) {
+      const run = async () => {
+        for (let i = 0; i < b.length; i += 20) {
+          const part = b.slice(i, i + 20);
+          if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(part); else await ch.writeValue(part);
+          await sleep(25);
+        }
+      };
+      const r = queue.then(run, run);
+      queue = r.catch(() => {});
+      return r;
+    },
+    async read(ms) {
+      if (gone) throw new Error("Bluetooth disconnected (out of range, or the radio's Bluetooth went off)");
+      if (!got.length) await new Promise((r) => { wake = r; setTimeout(r, ms); });
+      wake = null;
+      if (!got.length) return new Uint8Array(0);
+      const n = got.reduce((k, x) => k + x.length, 0), out = new Uint8Array(n);
+      let o = 0;
+      for (const x of got) { out.set(x, o); o += x.length; }
+      got = [];
+      return out;
+    },
+    async close() {
+      try { await ch.stopNotifications(); } catch { /* gone */ }
+      if (dev.gatt.connected) dev.gatt.disconnect();
     },
   };
 }

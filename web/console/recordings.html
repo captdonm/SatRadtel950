@@ -62,16 +62,16 @@
   <section class="card" style="margin-top:16px">
     <h2>1 · Connect the radio</h2>
     <ol>
-      <li>Radio on, programming cable in, Ferrite Console closed (only one program can use the cable).</li>
-      <li>Not recording on the radio (PF2 stops it).</li>
-      <li>Press <b>Connect</b> and pick the cable's port.</li>
+      <li>Radio on. Not recording (PF2 stops it).</li>
+      <li><b>By cable</b> (a computer): programming cable in, Ferrite Console closed (one program at a time), then <b>Connect by cable</b> and pick the cable's port.</li>
+      <li><b>By Bluetooth</b> (your Android phone in Chrome, or a computer): the radio's Bluetooth on, Ferrite Console's Bluetooth connection closed, then <b>Connect by Bluetooth</b> and pick the radio (it may be listed as "walkie-talkie"). Slower than the cable: roughly half a minute or more for each minute of voice.</li>
     </ol>
-    <div class="row"><button id="connect">Connect</button><span id="state" class="dim"></span></div>
+    <div class="row"><button id="connect">Connect by cable</button><button id="connectBt" class="ghost">Connect by Bluetooth</button><span id="state" class="dim"></span></div>
     <div class="msg" id="msg"></div>
   </section>
   <section class="card" style="margin-top:16px" id="listCard" hidden>
     <h2>2 · Your recordings</h2>
-    <div class="dim">Reading takes about 15 seconds a minute of voice over the cable. Deleting is on the radio: Satellites › 0 Recorded › # (one) or * (all).</div>
+    <div class="dim">Reading takes about 15 seconds a minute of voice over the cable, longer over Bluetooth. Deleting is on the radio: Satellites › 0 Recorded › # (one) or * (all).</div>
     <table><thead><tr><th>Satellite</th><th>When (your time)</th><th>Kind</th><th>Length</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <progress id="prog" value="0" max="1" hidden></progress>
     <audio id="player" controls hidden></audio>
@@ -81,7 +81,7 @@
 </main>
 
 <script type="module">
-import { Link, serialPort } from "./link.js";
+import { Link, serialPort, bluetoothPort } from "./link.js";
 import * as R from "./recordings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -90,11 +90,11 @@ const st = { port: null, link: null, read: null, items: [], busy: false, cache: 
 const say = (t, cls = "") => { $("msg").className = "msg " + cls; $("msg").textContent = t; };
 const mmss = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-async function connect() {
+async function connect(how = "cable") {
   try {
-    $("connect").disabled = true;
-    say("Connecting…");
-    st.port ??= await serialPort();
+    $("connect").disabled = true; $("connectBt").disabled = true;
+    say(how === "bt" ? "Connecting by Bluetooth…" : "Connecting…");
+    st.port ??= how === "bt" ? await bluetoothPort() : await serialPort();
     st.link = new Link(st.port);
     const v = await st.link.start("SpaceOdyssey950 Recordings");
     $("state").textContent = `Connected: ${v}`;
@@ -104,7 +104,8 @@ async function connect() {
     say(`Couldn't connect: ${e.message}`, "bad");
     try { await st.port?.close(); } catch { /* closed */ }
     st.port = null;
-    $("connect").disabled = false;
+    $("connect").disabled = false; $("connectBt").disabled = false;
+    if (how === "bt" && /authori|5/.test(e.message)) say(`Couldn't connect: ${e.message}. A radio with a Bluetooth PIN lock: turn the PIN off (or connect by cable).`, "bad");
   }
 }
 
@@ -142,7 +143,9 @@ async function wavOf(i) {
     say(`Reading ${e.sat} from the radio… ${Math.round(100 * d / n)} % (about ${left} s left)`);
   });
   $("prog").hidden = true;
-  const blob = new Blob([R.wav(R.playable(e, x), e.rate)], { type: "audio/wav" });
+  const [y, rate] = R.to8k(R.playable(e, x), e.rate);
+  st.peak = R.peak(x);
+  const blob = new Blob([R.wav(y, rate)], { type: "audio/wav" });
   st.cache.set(i, blob);
   return blob;
 }
@@ -159,7 +162,7 @@ $("rows").addEventListener("click", async (ev) => {
       $("player").hidden = false;
       $("player").src = url;
       await $("player").play();
-      say(`Playing ${st.items[i].sat}.`, "ok");
+      say(`Playing ${st.items[i].sat} (loudest ${st.peak} %${st.peak < 2 ? ": almost silent, so the radio heard nothing while it recorded" : ""}).`, st.peak < 2 ? "warnt" : "ok");
     } else {
       const a = document.createElement("a");
       a.href = url; a.download = R.fileName(st.items[i]); a.click();
@@ -172,7 +175,8 @@ $("rows").addEventListener("click", async (ev) => {
     st.busy = false;
   }
 });
-$("connect").addEventListener("click", connect);
+$("connect").addEventListener("click", () => connect("cable"));
+$("connectBt").addEventListener("click", () => connect("bt"));
 $("reload").addEventListener("click", list);
 </script>
 </body>
