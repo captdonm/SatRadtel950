@@ -557,6 +557,7 @@ dependencies = [
  "ferrite-fuzzkit",
  "ferrite-ui",
  "miniz_oxide 0.8.9",
+ "satrec",
  "serde_json",
 ]
 

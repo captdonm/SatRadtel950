@@ -351,6 +351,9 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
     }
     // W8CPT-SpaceOdyssey950 (R6): recording (PF2), in red where the last line goes
     let rec = app.rec_on();
+    if !rec && app.rec_armed() && lines[3].as_bytes().is_empty() {
+        lines[3].set(b"SSTV records itself"); // R8
+    }
     if rec {
         let t = app.rec_secs();
         lines[3] = Buf::new();

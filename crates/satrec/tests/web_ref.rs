@@ -46,7 +46,8 @@ fn web_reference() {
             s.push(x.to_string());
         }
         items.push(format!(
-            "{{\"at\":{},\"sat\":\"{}\",\"samples\":{},\"deleted\":{},\"finished\":{},\"codec\":{},\"data\":[{}]}}",
+            "{{\"play\":{},\"at\":{},\"sat\":\"{}\",\"samples\":{},\"deleted\":{},\"finished\":{},\"codec\":{},\"data\":[{}]}}",
+            satrec::play::Playback::new(e).len(),
             e.at,
             e.meta.sat_name(),
             e.samples,

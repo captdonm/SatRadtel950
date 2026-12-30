@@ -131,6 +131,35 @@ export async function samples(read, e, progress = () => {}) {
   return out;
 }
 
+// R8: an SSTV picture recorded from its start lacks the VIS header heard before it (the mode's code): made again
+// here (satrec play.rs VisSynth), after a quarter second of quiet, so Robot36 and the like find the mode.
+export const LEAD_MS = 250, VIS_AMP = 12000;
+export function visTones(vis) {
+  const t = [[1900, 300000], [1200, 10000], [1900, 300000], [1200, 30000]];
+  for (let k = 0; k < 7; k++) t.push([(vis >> k) & 1 ? 1100 : 1300, 30000]);
+  let ones = 0; for (let k = 0; k < 7; k++) ones += (vis >> k) & 1;
+  t.push([ones % 2 ? 1100 : 1300, 30000], [1200, 30000]);
+  return t;
+}
+export function visSynth(vis, rate) {
+  const out = [];
+  let us = 0, n = 0, phase = 0;
+  for (const [hz, d] of visTones(vis)) {
+    us += d;
+    const end = Math.floor(us * rate / 1e6);
+    for (; n < end; n++) { out.push(Math.round(Math.sin(phase) * VIS_AMP)); phase += 2 * Math.PI * hz / rate; }
+  }
+  return Int16Array.from(out);
+}
+// The samples to play or save: an SSTV picture's made-up VIS first, when its mode is known.
+export function playable(e, x) {
+  if (e.kind !== "SSTV" || !e.vis) return x;
+  const lead = Math.floor(e.rate * LEAD_MS / 1000), v = visSynth(e.vis, e.rate);
+  const out = new Int16Array(lead + v.length + x.length);
+  out.set(v, lead); out.set(x, lead + v.length);
+  return out;
+}
+
 // A 16-bit mono WAV file of the samples.
 export function wav(x, rate) {
   const b = new ArrayBuffer(44 + x.length * 2), v = new DataView(b);

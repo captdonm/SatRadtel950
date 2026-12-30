@@ -63,6 +63,26 @@ impl Samples {
     }
 
     /// Thread mode, while the DSP task isn't recording: empty.
+    /// Samples waiting (the consumer's view).
+    pub fn len(&self) -> usize {
+        let t = self.tail.load(Relaxed) as usize;
+        let h = self.head.load(Acquire) as usize;
+        (h + RING - t) % RING
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Drops the oldest until at most `keep` wait (the recorder armed: a short lead kept for the picture's start).
+    pub fn keep_last(&self, keep: usize) {
+        while self.len() > keep {
+            if self.pop().is_none() {
+                break;
+            }
+        }
+    }
+
     pub fn clear(&self) {
         self.tail.store(self.head.load(Acquire), Release);
     }

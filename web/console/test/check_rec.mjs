@@ -16,8 +16,10 @@ for (let i = 0; i < ref.length; i++) {
   const x = await R.samples(read, g);
   if (x.length !== r.data.length) throw new Error(`#${i}: ${x.length} samples`);
   for (let j = 0; j < x.length; j++) if (x[j] !== r.data[j]) throw new Error(`#${i} sample ${j}: ${x[j]} != ${r.data[j]}`);
-  const w = R.wav(x, g.rate);
-  if (w.length !== 44 + 2 * x.length) throw new Error("wav length");
+  const p = R.playable(g, x);
+  if (p.length !== r.play) throw new Error(`#${i}: playable ${p.length}, satrec ${r.play}`);
+  const w = R.wav(p, g.rate);
+  if (w.length !== 44 + 2 * p.length) throw new Error("wav length");
   console.log(`${g.sat.padEnd(8)} ${g.kind.padEnd(5)} ${(g.ms / 1000).toFixed(1)} s ${g.deleted ? "deleted " : ""}${g.finished ? "" : "unfinished "}ok -> ${R.fileName(g)}`);
 }
 console.log(`all ${ref.length} match satrec sample for sample (${reads} reads)`);

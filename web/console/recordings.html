@@ -119,7 +119,7 @@ async function list() {
     $("rows").innerHTML = st.items.length ? st.items.map((e, i) => `<tr>
         <td>${esc(e.sat || "?")}</td>
         <td>${e.utc === R.NO_TIME ? '<span class="dim">no clock</span>' : esc(new Date(e.utc * 1000).toLocaleString())}</td>
-        <td>${e.kind}${e.finished ? "" : ' <span class="warnt">(cut short)</span>'}</td>
+        <td>${e.kind}${e.kind === "SSTV" && e.flags & 1 ? " (auto)" : ""}${e.finished ? "" : ' <span class="warnt">(cut short)</span>'}</td>
         <td>${mmss(e.ms)}</td>
         <td><button data-play="${i}">▶ Play</button><button class="ghost" data-save="${i}">Save WAV</button></td></tr>`).join("")
       : '<tr><td colspan="5" class="dim">No recordings on the radio.</td></tr>';
@@ -142,7 +142,7 @@ async function wavOf(i) {
     say(`Reading ${e.sat} from the radio… ${Math.round(100 * d / n)} % (about ${left} s left)`);
   });
   $("prog").hidden = true;
-  const blob = new Blob([R.wav(x, e.rate)], { type: "audio/wav" });
+  const blob = new Blob([R.wav(R.playable(e, x), e.rate)], { type: "audio/wav" });
   st.cache.set(i, blob);
   return blob;
 }

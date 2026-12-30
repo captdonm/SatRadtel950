@@ -109,6 +109,29 @@ impl Flash for QFlash<'_> {
     }
 }
 
+/// A start asked for: the satellite's name, SSTV or voice, the picture's VIS (0: not known), by a picture or PF2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ask {
+    sat: [u8; 16],
+    sstv: bool,
+    vis: u8,
+    auto: bool,
+}
+
+/// The lead kept while armed: about a quarter second at 8 kHz (the time between the VIS heard and the UI's turn).
+const LEAD: usize = 2048;
+
+/// SSTV modes up to this long record at 8-bit u-law (better pictures, twice the room), longer ones at 4-bit ADPCM.
+const ULAW_MAX_S: u32 = 60;
+
+/// The codec for an SSTV picture of `vis` (0: not known yet: ADPCM).
+pub fn sstv_codec(vis: u8) -> Codec {
+    match ferrite_core::usstv::Mode::by_vis(vis) {
+        Some(m) if vis != 0 && m.image_us().div_ceil(1_000_000) <= ULAW_MAX_S => Codec::Ulaw8k,
+        _ => Codec::Adpcm8k,
+    }
+}
+
 /// What the screen shows of a recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -128,6 +151,8 @@ pub enum Ended {
     Flash,
     /// The pass page closed.
     Left,
+    /// The SSTV picture it was recording ended.
+    Picture,
 }
 
 /// The recorder's state in the App.
@@ -136,8 +161,15 @@ pub struct Rec {
     ix: Option<Index>,
     writer: Option<Writer>,
     pend: Pending,
-    /// PF2 pressed: start (with the satellite's name and SSTV or voice) or stop, on the next turn.
-    ask: Option<Option<([u8; 16], bool)>>,
+    /// PF2 pressed, or an SSTV picture's start or end: start or stop, on the next turn.
+    ask: Option<Option<Ask>>,
+    /// The recording running was started by an SSTV picture (it ends with the picture).
+    auto: bool,
+    /// Armed for SSTV (R8): an SSTV transponder's pass page open, nothing recording: the DSP task fills the
+    /// ring, a short lead kept, so a picture's start is recorded from its first lines.
+    armed: bool,
+    /// Tests outside this crate: the pass page taken as an SSTV transponder's.
+    test_sstv: bool,
     /// Delete all running: the next sector to erase, counting down (offsets in the area).
     wipe: Option<u32>,
     /// Bumped at every change the Recordings page shows.
@@ -147,7 +179,7 @@ pub struct Rec {
 
 impl Rec {
     pub const fn new() -> Self {
-        Rec { ix: None, writer: None, pend: Pending::new(), ask: None, wipe: None, ver: 0, ended: None }
+        Rec { ix: None, writer: None, pend: Pending::new(), ask: None, auto: false, armed: false, test_sstv: false, wipe: None, ver: 0, ended: None }
     }
 }
 
@@ -186,12 +218,54 @@ impl App {
 
     /// The rate the DSP task should record at: 0 off, else kHz.
     pub fn rec_rate_khz(&self) -> u8 {
-        self.rec.writer.as_ref().map_or(0, |w| (w.meta().codec.rate() / 1000) as u8)
+        match &self.rec.writer {
+            Some(w) => (w.meta().codec.rate() / 1000) as u8,
+            None if self.rec.armed => 8,
+            None => 0,
+        }
+    }
+
+    /// Armed for SSTV pictures (R8).
+    pub fn rec_armed(&self) -> bool {
+        self.rec.armed
+    }
+
+    /// The running recording was started by an SSTV picture.
+    pub fn rec_auto(&self) -> bool {
+        self.rec.auto && self.rec_on()
+    }
+
+    /// The SSTV decoder's news (R8): a picture's start records it (when armed), its end stops that recording.
+    pub(crate) fn rec_sstv(&mut self, start: Option<u8>) {
+        match start {
+            Some(vis) if self.rec.armed && !self.rec_on() => {
+                let sat = self.rec_sat_name();
+                self.rec.ask = Some(Some(Ask { sat, sstv: true, vis, auto: true }));
+            }
+            None if self.rec_auto() => {
+                self.rec.ask = Some(None);
+                self.rec.ended = Some(Ended::Picture);
+            }
+            _ => {}
+        }
+    }
+
+    /// The pass page's satellite's name.
+    fn rec_sat_name(&self) -> [u8; 16] {
+        let mut name = [0u8; 16];
+        if let crate::Screen::Sat(s) = self.screen {
+            if let Some(x) = self.sat_data().sat(s.sat) {
+                let n = x.name();
+                let k = n.len().min(16);
+                name[..k].copy_from_slice(&n[..k]);
+            }
+        }
+        name
     }
 
     /// PF2 on a pass page: start a recording of satellite `sat` (its name), or stop the one running.
     pub fn rec_toggle(&mut self, sat: &[u8], sstv: bool) {
-        self.rec.ask = Some(if self.rec_on() { None } else { Some((name16(sat), sstv)) });
+        self.rec.ask = Some(if self.rec_on() { None } else { Some(Ask { sat: name16(sat), sstv, vis: 0, auto: false }) });
     }
 
     /// The recordings kept, oldest first: up to `out.len()` of them, how many there are.
@@ -263,8 +337,12 @@ impl App {
             self.rec.ask = Some(None);
             self.rec.ended = Some(Ended::Left);
         }
+        // R8: armed on an SSTV transponder's pass page, nothing recording (the ring filled, a lead kept)
+        let on_sstv = matches!(self.screen, crate::Screen::Sat(s) if s.on_pass())
+            && (self.rec.test_sstv || self.sat_decoder() == Some(ferrite_core::sat::Decoder::Sstv));
+        self.rec.armed = on_sstv && self.rec.writer.is_none() && self.rec.wipe.is_none() && self.rec.ix.is_some();
         match self.rec.ask.take() {
-            Some(Some((sat, sstv))) if self.rec.writer.is_none() && self.rec.wipe.is_none() => self.rec_start(d, sat, sstv),
+            Some(Some(a)) if self.rec.writer.is_none() && self.rec.wipe.is_none() => self.rec_start(d, a),
             Some(None) if self.rec.writer.is_some() => {
                 let why = self.rec.ended.take().unwrap_or(Ended::Asked);
                 self.rec_stop(d, why);
@@ -273,6 +351,10 @@ impl App {
         }
         if self.rec.writer.is_some() {
             self.rec_feed(d);
+        } else if self.rec.armed {
+            SAMPLES.keep_last(LEAD);
+        } else {
+            SAMPLES.clear();
         }
         if let Some(at) = self.rec.wipe {
             if self.rec.pend.room() > 0 {
@@ -293,24 +375,32 @@ impl App {
         self.rec.pend.send(d);
     }
 
-    fn rec_start(&mut self, d: &dyn Data, sat: [u8; 16], sstv: bool) {
+    fn rec_start(&mut self, d: &dyn Data, a: Ask) {
+        let Ask { sat, sstv, vis, auto } = a;
         let Some(ix) = self.rec.ix else {
             self.show_toast(b"Recording", b"storage not ready", false);
             return;
         };
         let utc = self.sat_now().unwrap_or(NO_TIME);
         let meta = if sstv {
-            Meta { codec: Codec::Adpcm8k, kind: Kind::Sstv, vis: 0, flags: 0, sat, utc }
+            Meta { codec: sstv_codec(vis), kind: Kind::Sstv, vis, flags: auto as u8, sat, utc }
         } else {
             Meta { codec: Codec::Adpcm5k, kind: Kind::Voice, vis: 0, flags: 0, sat, utc }
         };
         let mut f = QFlash { d, pend: &mut self.rec.pend };
         match Writer::begin(&mut f, &AREA, &ix, meta) {
             Ok(w) => {
-                SAMPLES.clear();
+                // a picture's start keeps the lead in the ring (its first lines); PF2 starts from now
+                if !auto {
+                    SAMPLES.clear();
+                }
                 self.rec.writer = Some(w);
+                self.rec.auto = auto;
+                self.rec.armed = false;
                 self.rec.ended = None;
-                self.show_toast(b"Recording", if sstv { b"SSTV: PF2 stops" } else { b"PF2 stops" }, false);
+                if !auto {
+                    self.show_toast(b"Recording", if sstv { b"SSTV: PF2 stops" } else { b"PF2 stops" }, false);
+                }
             }
             Err(Stop::Full) => self.show_toast(b"Recorder full", b"delete some", false),
             Err(Stop::Flash(_)) => self.show_toast(b"Recorder busy", b"try again", false),
@@ -349,6 +439,7 @@ impl App {
 
     fn rec_stop(&mut self, d: &dyn Data, why: Ended) {
         let Some(w) = self.rec.writer.take() else { return };
+        self.rec.auto = false;
         let secs = w.samples() / w.meta().codec.rate();
         let mut f = QFlash { d, pend: &mut self.rec.pend };
         match w.finish(&mut f, &AREA) {
@@ -372,6 +463,7 @@ impl App {
             Ended::Full => b"Recordings full",
             Ended::Left => b"Recording stopped",
             Ended::Asked => b"Recording saved",
+            Ended::Picture => b"SSTV recorded",
         };
         self.show_toast(head, b.as_bytes(), false);
     }
@@ -390,5 +482,19 @@ impl App {
     #[doc(hidden)]
     pub fn rec_test_off_pass(&mut self) {
         self.screen = crate::Screen::Sat(crate::screens::sat::SatScr::LIST);
+    }
+}
+
+impl App {
+    /// For the tests outside this crate: the pass page taken as an SSTV transponder's (armed), and the SSTV
+    /// decoder's start (Some(vis)) or end (None) as it tells the App.
+    #[doc(hidden)]
+    pub fn rec_test_sstv(&mut self, on: bool) {
+        self.rec.test_sstv = on;
+    }
+
+    #[doc(hidden)]
+    pub fn rec_test_picture(&mut self, start: Option<u8>) {
+        self.rec_sstv(start);
     }
 }

@@ -8,6 +8,9 @@ use ferrite_core::rec::SAMPLES;
 use ferrite_store::sim::SimFlash;
 use ferrite_store::FlashStore;
 
+/// The ring is one for all: the tests take turns.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn app() -> App {
     let set: &'static mut Settings = Box::leak(Box::new(Settings::DEFAULT));
     let alert: &'static mut ferrite_app::screens::alert::AlertInfo = Box::leak(Box::new(ferrite_app::screens::alert::AlertInfo::NONE));
@@ -42,6 +45,8 @@ fn record(a: &mut App, st: &FlashStore<SimFlash, NoData>, name: &[u8], secs: u32
 
 #[test]
 fn a_pass_is_recorded_listed_and_deleted() {
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    SAMPLES.clear();
     let st = FlashStore::mount(SimFlash::new(), NoData);
     let mut a = app();
     a.rec_test_on_pass(0);
@@ -104,4 +109,64 @@ fn a_pass_is_recorded_listed_and_deleted() {
     d.rec_tick(&st);
     assert!(!d.rec_on());
     assert_eq!(d.rec_items(&mut []), 1);
+}
+
+#[test]
+fn an_sstv_picture_records_itself() {
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    SAMPLES.clear();
+    let st = FlashStore::mount(SimFlash::new(), NoData);
+    let mut a = app();
+    a.rec_test_on_pass(0);
+    a.rec_test_sstv(true);
+    a.rec_tick(&st);
+    assert!(a.rec_armed(), "armed on an SSTV pass page");
+    assert_eq!(a.rec_rate_khz(), 8, "the DSP task fills the ring while armed");
+    // the ring before the picture: only a short lead is kept
+    for _ in 0..4000 {
+        SAMPLES.push(1);
+    }
+    a.rec_tick(&st);
+    assert!(SAMPLES.len() <= 2048);
+    // Robot 36's start: recorded from the lead on, at 8-bit u-law (a short mode)
+    a.rec_test_picture(Some(8));
+    a.rec_tick(&st);
+    assert!(a.rec_on() && a.rec_auto());
+    assert!(!a.rec_armed());
+    for _ in 0..18 {
+        for _ in 0..2000 {
+            assert!(SAMPLES.push(500));
+        }
+        a.rec_tick(&st);
+    }
+    // its end stops it; armed again for the next
+    a.rec_test_picture(None);
+    a.rec_tick(&st);
+    assert!(!a.rec_on());
+    a.rec_tick(&st);
+    assert!(a.rec_armed());
+    let mut it = [None; 2];
+    assert_eq!(a.rec_items(&mut it), 1);
+    let one = it[0].unwrap();
+    assert!(one.sstv);
+    assert!(one.ms >= 4500 && one.ms <= 4800, "{} ms", one.ms);
+    // a long mode (PD120, VIS 95) at 4-bit ADPCM
+    assert_eq!(ferrite_app::rec::sstv_codec(95), satrec::Codec::Adpcm8k);
+    assert_eq!(ferrite_app::rec::sstv_codec(8), satrec::Codec::Ulaw8k);
+    assert_eq!(ferrite_app::rec::sstv_codec(0), satrec::Codec::Adpcm8k);
+    // PF2's recording isn't stopped by a picture's end
+    a.rec_toggle(b"ISS", true);
+    a.rec_tick(&st);
+    assert!(a.rec_on() && !a.rec_auto());
+    a.rec_test_picture(None);
+    a.rec_tick(&st);
+    assert!(a.rec_on());
+    a.rec_toggle(b"", true);
+    a.rec_tick(&st);
+    assert!(!a.rec_on());
+    // off the SSTV transponder: not armed, the ring not filled
+    a.rec_test_sstv(false);
+    a.rec_tick(&st);
+    assert!(!a.rec_armed());
+    assert_eq!(a.rec_rate_khz(), 0);
 }

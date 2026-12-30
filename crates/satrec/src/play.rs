@@ -79,7 +79,7 @@ pub struct Playback {
 impl Playback {
     pub fn new(e: &Entry) -> Playback {
         let rate = e.meta.codec.rate();
-        let vis = (e.meta.kind == Kind::Sstv).then(|| VisSynth::new(e.meta.vis, rate));
+        let vis = (e.meta.kind == Kind::Sstv && e.meta.vis != 0).then(|| VisSynth::new(e.meta.vis, rate));
         let lead = if vis.is_some() { rate * LEAD_MS / 1000 } else { 0 };
         Playback { lead, vis, reader: Reader::new(e) }
     }
