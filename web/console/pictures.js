@@ -57,3 +57,67 @@ export function fileName(p) {
   const d = new Date(p.utc * 1000), z = (x) => String(x).padStart(2, "0");
   return `SSTV_${m}_${d.getUTCFullYear()}${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())}-${z(d.getUTCHours())}${z(d.getUTCMinutes())}Z.png`;
 }
+
+// R18: "Clean up" for saving and viewing. The original stays on the radio and can still be saved as it came.
+export const CLEAN_WIDTH = 302; // the decoder leaves a colored strip in the last columns
+
+const med9 = (v) => { v.sort((a, b) => a - b); return v[4]; };
+function median3(src, w, h) {
+  const out = new Float32Array(w * h), v = new Array(9);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let k = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const yy = Math.min(h - 1, Math.max(0, y + dy)), xx = Math.min(w - 1, Math.max(0, x + dx));
+      v[k++] = src[yy * w + xx];
+    }
+    out[y * w + x] = med9(v);
+  }
+  return out;
+}
+function blur(src, w, h, taps) { // separable, edges repeated
+  const r = (taps.length - 1) / 2, sum = taps.reduce((a, b) => a + b, 0);
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0; for (let i = -r; i <= r; i++) s += taps[i + r] * src[y * w + Math.min(w - 1, Math.max(0, x + i))];
+    tmp[y * w + x] = s / sum;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0; for (let i = -r; i <= r; i++) s += taps[i + r] * tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x];
+    out[y * w + x] = s / sum;
+  }
+  return out;
+}
+
+/// The picture with the right-edge strip trimmed, torn lines patched, stray dots removed, color noise smoothed
+/// and a light sharpen. RGBA in (WIDTH x h), RGBA out (CLEAN_WIDTH x h).
+export function clean(rgba, h) {
+  const w = CLEAN_WIDTH, n = w * h;
+  const ch = [0, 1, 2].map((c) => { const a = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = rgba[(y * WIDTH + x) * 4 + c]; return a; });
+  // torn lines: a row far from both neighbors while they agree with each other
+  for (let y = 1; y < h - 1; y++) {
+    let dc = 0, dn = 0;
+    for (let c = 0; c < 3; c++) for (let x = 0; x < w; x++) {
+      const u = ch[c][(y - 1) * w + x], d = ch[c][(y + 1) * w + x];
+      dc += Math.abs(ch[c][y * w + x] - (u + d) / 2); dn += Math.abs(u - d);
+    }
+    dc /= 3 * w; dn /= 3 * w;
+    if (dc > 18 && dc > 3 * dn + 4) for (let c = 0; c < 3; c++) for (let x = 0; x < w; x++) ch[c][y * w + x] = (ch[c][(y - 1) * w + x] + ch[c][(y + 1) * w + x]) / 2;
+  }
+  // stray dots
+  const md = ch.map((a) => median3(a, w, h));
+  for (let i = 0; i < n; i++) {
+    if (Math.max(Math.abs(ch[0][i] - md[0][i]), Math.abs(ch[1][i] - md[1][i]), Math.abs(ch[2][i] - md[2][i])) > 40) for (let c = 0; c < 3; c++) ch[c][i] = md[c][i];
+  }
+  const Y = new Float32Array(n), cb = new Float32Array(n), cr = new Float32Array(n);
+  for (let i = 0; i < n; i++) { Y[i] = 0.299 * ch[0][i] + 0.587 * ch[1][i] + 0.114 * ch[2][i]; cb[i] = ch[2][i] - Y[i]; cr[i] = ch[0][i] - Y[i]; }
+  const cbS = blur(median3(cb, w, h), w, h, [1, 1, 1]), crS = blur(median3(cr, w, h), w, h, [1, 1, 1]);
+  const yM = median3(Y, w, h);
+  for (let i = 0; i < n; i++) Y[i] = 0.5 * Y[i] + 0.5 * yM[i];
+  const yB = blur(Y, w, h, [1, 4, 6, 4, 1]);
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const L = Y[i] + 0.6 * (Y[i] - yB[i]), R = L + crS[i], B = L + cbS[i], G = (L - 0.299 * R - 0.114 * B) / 0.587;
+    out[4 * i] = R; out[4 * i + 1] = G; out[4 * i + 2] = B; out[4 * i + 3] = 255;
+  }
+  return out;
+}

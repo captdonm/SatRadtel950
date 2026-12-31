@@ -79,7 +79,7 @@
   </section>
   <section class="card" style="margin-top:16px" id="picCard" hidden>
     <h2>3 · SSTV pictures</h2>
-    <div class="dim">The radio keeps the last four pictures it received. Each takes about 10 seconds over the cable, a minute or two over Bluetooth. Delete here, or on the radio's SSTV screen: * then * (this one) or * then 0 (all).</div>
+    <div class="dim">The radio keeps the last four pictures it received. Each takes about 10 seconds over the cable, a minute or two over Bluetooth. Delete here, or on the radio's SSTV screen: * then * (this one) or * then 0 (all).<br>View and Save PNG clean the picture up by themselves (trim the colored strip on the right edge, patch torn lines, remove stray dots, smooth color noise). Save original gives the picture exactly as the radio received it, for award or contest entries.</div>
     <table><thead><tr><th>Mode</th><th>When (your time)</th><th>Frequency</th><th></th></tr></thead><tbody id="pics"></tbody></table>
     <progress id="picProg" value="0" max="1" hidden></progress>
     <canvas id="picView" width="320" height="256" style="display:none;max-width:100%;image-rendering:pixelated;border:1px solid #333;margin-top:8px"></canvas>
@@ -222,7 +222,7 @@ async function pics() {
         <td>${esc(p.mode)}${p.complete ? "" : ' <span class="warnt">(incomplete)</span>'}</td>
         <td>${p.utc ? esc(new Date(p.utc * 1000).toLocaleString()) : '<span class="dim">no clock</span>'}</td>
         <td>${p.freq ? (p.freq / 100000).toFixed(3) : ""}</td>
-        <td><button data-view="${i}">View</button><button class="ghost" data-png="${i}">Save PNG</button><button class="ghost" data-pdel="${i}">Delete</button></td></tr>`).join("")
+        <td><button data-view="${i}">View</button><button class="ghost" data-png="${i}">Save PNG</button><button class="ghost" data-orig="${i}">Save original</button><button class="ghost" data-pdel="${i}">Delete</button></td></tr>`).join("")
       : '<tr><td colspan="4" class="dim">No SSTV pictures on the radio.</td></tr>';
   } catch (e) {
     say(`Reading the pictures failed: ${e.message}`, "bad");
@@ -231,7 +231,7 @@ async function pics() {
   }
 }
 
-async function picCanvas(i) {
+async function picCanvas(i, original = false) {
   const p = st.pics[i];
   const c = $("picView");
   if (!st.picCache.has(i)) {
@@ -245,8 +245,10 @@ async function picCanvas(i) {
     $("picProg").hidden = true;
     st.picCache.set(i, rgba);
   }
-  c.height = p.lines;
-  c.getContext("2d").putImageData(new ImageData(st.picCache.get(i), P.WIDTH, p.lines), 0, 0);
+  const raw = st.picCache.get(i), w = original ? P.WIDTH : P.CLEAN_WIDTH;
+  const px = original ? raw : P.clean(raw, p.lines);
+  c.width = w; c.height = p.lines;
+  c.getContext("2d").putImageData(new ImageData(px, w, p.lines), 0, 0);
   c.style.display = "block";
   return c;
 }
@@ -260,12 +262,13 @@ $("pics").addEventListener("click", async (ev) => {
   }
   st.busy = true;
   try {
-    const i = Number(b.dataset.view ?? b.dataset.png);
-    const c = await picCanvas(i);
-    if (b.dataset.png !== undefined) {
+    const orig = b.dataset.orig !== undefined;
+    const i = Number(b.dataset.view ?? b.dataset.png ?? b.dataset.orig);
+    const c = await picCanvas(i, orig);
+    if (b.dataset.png !== undefined || orig) {
       const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = P.fileName(st.pics[i]); a.click();
+      a.href = URL.createObjectURL(blob); a.download = P.fileName(st.pics[i]).replace(/\.png$/, orig ? "_original.png" : ".png"); a.click();
       say(`Saved ${a.download} (your Downloads folder).`, "ok");
     } else {
       say(`${st.pics[i].mode} picture.`, "ok");
