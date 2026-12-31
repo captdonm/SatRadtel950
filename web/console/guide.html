@@ -45,7 +45,7 @@
     <ol>
       <li><a href="#risk">Disclaimer</a></li>
       <li><a href="#need">What you need</a></li>
-      <li><a href="#ferrite">Install the official Ferrite first</a></li>
+      <li><a href="#ferrite">Official Ferrite first (from Radtel's firmware)</a></li>
       <li><a href="#install">Update to W8CPT-SpaceOdyssey950</a></li>
       <li><a href="#changes">What's kept, added and given up</a></li>
       <li><a href="#tle">Update satellites and TLEs</a></li>
@@ -80,7 +80,7 @@
   </section>
 
   <section id="ferrite">
-    <h2>3. Install the official Ferrite first</h2>
+    <h2>3. Official Ferrite first (only from Radtel's firmware)</h2>
     <p>A radio on Radtel's own firmware gets the <b>official Ferrite</b> first, with Ferrite Console. Console takes the full backup this first
       move needs, and that backup is your way back to Radtel's firmware.</p>
     <p><b>Already on Ferrite?</b> Any version from 0.8.0 on, older or newer than the one SpaceOdyssey950 is built on, is fine: skip this
@@ -100,7 +100,7 @@
 
   <section id="install">
     <h2>4. Update to W8CPT-SpaceOdyssey950</h2>
-    <p>With Ferrite on the radio, open the <a href="/update.html">install page</a> in Chrome or Edge, with Ferrite Console closed, and follow its 7 steps:</p>
+    <p>With any Ferrite from 0.8.0 on (or an earlier W8CPT-SpaceOdyssey950) on the radio, open the <a href="/update.html">install page</a> in Chrome or Edge, with Ferrite Console closed, and follow its 7 steps:</p>
     <ol>
       <li><b>Radio:</b> tick the disclaimer, plug in, turn on, click <b>Detect Radio</b>.</li>
       <li><b>Version:</b> pick the newest release (marked <b>Newest</b>); each lists what's new in it.</li>
@@ -128,7 +128,7 @@
       <tr><td>Satellites and TLEs</td><td>From W8CPT-SatTrakR, loaded from this site (section 6)</td></tr>
       <tr><td>Voice recording on passes</td><td><kbd>PF2</kbd> on the pass page: about <b>8 minutes</b> in all</td></tr>
       <tr><td>Squelch on passes</td><td>Closed (level 5) until the rise, opens at the rise, closes at the set</td></tr>
-      <tr><td>Duplex and power on passes</td><td>Every pass starts at <b>half duplex and High</b></td></tr>
+      <tr><td>Duplex and power on passes</td><td>Every pass starts at <b>half duplex and High</b>; a change with <kbd>*</kbd> or hold <kbd>2</kbd> holds for the whole pass</td></tr>
       <tr><td>SSTV pictures kept</td><td>The <b>last 4</b> received (Ferrite keeps the newest one)</td></tr>
       <tr><td>SSTV on a pass</td><td>The picture page opens by itself when a picture starts</td></tr>
       <tr><td>Deleting</td><td>Pictures and recordings, on the radio and on the <a href="/recordings.html">Recordings page</a></td></tr>
@@ -183,7 +183,7 @@
       <tr><td><kbd>SIDE1</kbd></td><td>Downlink squelch by hand for this pass</td></tr>
       <tr><td><kbd>PF2</kbd></td><td>Start / stop a voice recording</td></tr>
       <tr><td><kbd>◀</kbd> <kbd>▶</kbd></td><td>Fine-tune the downlink</td></tr>
-      <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Choose the transponder (ISS: FM, school contacts, SSTV, APRS)</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Choose the transponder (ISS: FM, school contacts, SSTV, APRS). On a receive-only one, PTT says <b>No uplink here</b>: press <kbd>1</kbd>–<kbd>5</kbd> for one that has an uplink</td></tr>
       <tr><td><kbd>0</kbd></td><td>Pointing page: where to aim the antenna</td></tr>
       <tr><td><kbd>#</kbd></td><td>SSTV transponder: the picture page (it also opens by itself)</td></tr>
       <tr><td>Hold <kbd>MENU</kbd></td><td>The satellite's options</td></tr>
@@ -201,6 +201,7 @@
       <li>Work the pass: aim, talk with <kbd>PTT</kbd>.</li>
       <li>Short press <kbd>PF2</kbd> again to stop, or let it stop by itself when the space is full (what's recorded is kept).</li>
     </ol>
+    <p>It records the <b>downlink</b>, whatever the speaker or headphones do: in full duplex you are on it as the satellite repeats you; in half duplex it goes quiet while you transmit.</p>
     <p>About <b>8 minutes</b> in all, enough for a whole ISS pass and more. Each recording is named with the satellite and the GPS time in UTC,
       for example <b>ISS 2026-12-31 0435Z</b>. On the pass list, <kbd>0</kbd> opens <b>Recorded</b>: <kbd>#</kbd> twice deletes the one picked,
       <kbd>*</kbd> twice deletes all.</p>
