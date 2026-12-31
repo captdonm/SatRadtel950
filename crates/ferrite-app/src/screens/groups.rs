@@ -103,7 +103,8 @@ macro_rules! drive_row {
 #[cfg(not(feature = "drive-view"))]
 macro_rules! drive_row {
     () => {
-        ""
+        // W8CPT-SpaceOdyssey950 (R22): the RT-950's 0 7 3 5 is Speaker boost
+        concat!("Speaker boost|Off|", txtc!("Louder receive audio, 2 dB a step; +6 dB may distort."), "\0")
     };
 }
 
@@ -226,7 +227,7 @@ const G6: Items = items!(
 const G7: Items = items!(
     "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
     "Layout|Watch|", txtc!("What home shows."),
-    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband 8.33 kHz names.", rm08 = "S-meter, power-on message, boot screen, airband 8.33 kHz names, drive view."),
+    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband names, speaker boost.", rm08 = "S-meter, power-on message, boot screen, airband 8.33 kHz names, drive view."),
     "Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."),
     "Sounds|Beep on|", txtc!("Key beep, volume, alert tones."),
     "LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."),
@@ -561,6 +562,8 @@ enum Tell {
     Aprs,
     /// TONE-21.5: the talk permit's volume, then the sequence on the speaker (as Message volume's chime).
     PermitVol,
+    /// R22: Speaker boost to the Radio task.
+    SpkBoost,
 }
 
 /// How a setting in [`SETTINGS`] shows, steps and resets.
@@ -617,6 +620,9 @@ enum At {
     /// The RM-08's drive view (0 7 3 5), in a spare byte ([`Settings::drive`]).
     #[cfg(feature = "drive-view")]
     Drive,
+    /// R22: Speaker boost (0 7 3 5 on the RT-950), in a spare byte ([`Settings::boost`]).
+    #[cfg(not(feature = "drive-view"))]
+    Boost,
 }
 
 impl Setting {
@@ -645,6 +651,8 @@ impl Setting {
             At::Bt(_) => crate::z_bluetooth::ptt_byte(s),
             #[cfg(feature = "drive-view")]
             At::Drive => s.drive(),
+            #[cfg(not(feature = "drive-view"))]
+            At::Boost => s.boost(),
         }
     }
 
@@ -672,6 +680,8 @@ impl Setting {
             At::Bt(_) => crate::z_bluetooth::set_ptt(s, v),
             #[cfg(feature = "drive-view")]
             At::Drive => s.set_drive(v),
+            #[cfg(not(feature = "drive-view"))]
+            At::Boost => s.set_boost(v),
         }
     }
 }
@@ -853,7 +863,7 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + cfg!(feature = "drive-view") as usize] = [
+static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + 1] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
@@ -928,6 +938,8 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
     #[cfg(feature = "drive-view")]
     Setting { path: [7, 3, 5], kind: Kind::Pick(&DRIVE_VIEWS), at: At::Drive, tell: Tell::Nothing }, // the RM-08's drive view
+    #[cfg(not(feature = "drive-view"))]
+    Setting { path: [7, 3, 5], kind: Kind::Pick(&crate::settings::SPK_BOOSTS), at: At::Boost, tell: Tell::SpkBoost }, // R22
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -1042,6 +1054,7 @@ fn tell(app: &mut App, t: Tell) {
         Tell::Nothing => {}
         Tell::ScanTx => app.out.push(RadioCmd::ScanTx(app.set.scan_tx)),
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
+        Tell::SpkBoost => app.out.push(RadioCmd::SpkBoost(app.set.boost())),
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
         Tell::BeepVol => app.out.push(RadioCmd::BeepVol(app.set.beep_vol)),
         Tell::Vox => app.send_vox(),

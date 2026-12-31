@@ -130,6 +130,10 @@ pub const AIR_833: [&str; 2] = ["ICAO name", "Frequency"];
 pub const DRIVE_VIEWS: ferrite_core::strtab::List = ferrite_core::strtab::List("Auto\0Always\0Never\0");
 /// [`DRIVE_VIEWS`]' byte in [`Settings::spare_tokens`] (the Bluetooth group's take the first 27, `z_bluetooth`).
 pub const DRIVE_BYTE: usize = 29;
+/// W8CPT-SpaceOdyssey950 (R22): Speaker boost (0 7 3 5), in [`Settings::spare_tokens`]' byte 28 (zero, Off, in older
+/// records): more receive audio, 2 dB a step.
+pub const SPK_BOOSTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0+2 dB\0+4 dB\0+6 dB\0");
+pub const BOOST_BYTE: usize = 28;
 
 impl Settings {
     /// 0 7 3 5's choice ([`DRIVE_VIEWS`]); a damaged byte reads Auto.
@@ -140,6 +144,16 @@ impl Settings {
 
     pub fn set_drive(&mut self, v: u8) {
         self.spare_tokens[DRIVE_BYTE] = v;
+    }
+
+    /// R22: 0 7 3 5's Speaker boost ([`SPK_BOOSTS`]); a damaged byte reads Off.
+    pub fn boost(&self) -> u8 {
+        let v = self.spare_tokens[BOOST_BYTE];
+        if (v as usize) < SPK_BOOSTS.len() { v } else { 0 }
+    }
+
+    pub fn set_boost(&mut self, v: u8) {
+        self.spare_tokens[BOOST_BYTE] = v;
     }
 }
 /// The cable port (0 9 2 3, TERM-2): auto picks from the first bytes; the others force one.

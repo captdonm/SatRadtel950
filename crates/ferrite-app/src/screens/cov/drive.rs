@@ -56,7 +56,8 @@ fn drive_view_comes_and_goes() {
 fn drive_view_item() {
     let mut t = T::new();
     if !cfg!(feature = "drive-view") {
-        assert_eq!(crate::screens::groups::items(7, 3).len(), 4, "0 7 3 4 is the last");
+        // R22: W8CPT-SpaceOdyssey950's RT-950 has Speaker boost there
+        assert_eq!(crate::screens::groups::items(7, 3).len(), 5, "0 7 3 5 is Speaker boost");
         return;
     }
     t.open(Dest::Sub(7, 3));

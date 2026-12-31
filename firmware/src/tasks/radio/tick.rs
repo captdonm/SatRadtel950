@@ -268,8 +268,9 @@ impl Radio {
         let mut rise = [false; 2];
         let mut scan_open = [false; SLOTS];
         let mut scan_tone = [scan::Tone::Off; SLOTS];
-        let mut quick_rx = false; // R19
-        self.quiet = [false; 2];
+        // R19, R22: `quick_rx` from this tick's reading; each chip's `quiet` kept from its own last reading (with the
+        // watch on, the tick reads one chip a turn: R19-R21 cleared the other's mute every turn, and the tail played)
+        let mut quick_rx = false;
         for n in 0..2u8 {
             let Some((s, _)) = self.tuned[n as usize] else { continue };
             if listening != Some(n) || s >= SLOTS as u8 {
@@ -293,6 +294,7 @@ impl Radio {
                 self.sq_at[n as usize] = now; // SQL-18.5: the first reading counts no time
                 (self.chip_sq[n as usize], self.tone_hold[n as usize]) = (Default::default(), Default::default());
                 self.quick[n as usize] = Default::default(); // R19
+                self.quiet[n as usize] = false;
                 #[cfg(feature = "bench")]
                 {
                     self.sq_tuned[n as usize] = (now, false); // the squelch timing log: from this retune

@@ -2267,6 +2267,7 @@ impl App {
     pub(crate) fn send_radio_settings(&mut self) {
         self.out.push(RadioCmd::ScanTx(self.set.scan_tx));
         self.out.push(RadioCmd::ToneLevel(self.set.tone_level));
+        self.out.push(RadioCmd::SpkBoost(self.set.boost())); // R22
         self.out.push(RadioCmd::BeepVol(self.set.beep_vol.clamp(1, 4)));
         self.out.push(self.set.mic_gains());
         self.out.push(RadioCmd::TxTimeout(self.set.tx_timeout_s() as u16));

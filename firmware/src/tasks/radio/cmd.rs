@@ -224,6 +224,17 @@ impl Radio {
             RadioCmd::SlotOff(m) => self.user_off = m,
             RadioCmd::ScanTx(on) => self.scan_tx = on,
             RadioCmd::ToneLevel(l) => self.tone_level = l.min(2),
+            // R22: the receive gain at once on a receiving chip; every receive set-up writes it from then on
+            RadioCmd::SpkBoost(b) => {
+                bk4829::RX_BOOST.store(b.min(3), core::sync::atomic::Ordering::Relaxed);
+                if self.path.keyed().is_none() {
+                    for n in 0..2u8 {
+                        if self.has(n) && self.tuned[n as usize].is_some() {
+                            self.chip(n).af_gain_rx();
+                        }
+                    }
+                }
+            }
             RadioCmd::AudioFilters(f) => {
                 #[cfg(feature = "tx")]
                 {

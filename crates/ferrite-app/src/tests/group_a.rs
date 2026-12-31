@@ -58,7 +58,7 @@ fn start_up_sends_every_slot_whole() {
     // included), end tone, tail and receive-only (CHAN-4, TX audit F11).
     assert!(v.iter().any(|c| matches!(c, RadioCmd::SiOpts(_))), "BCR-32: the SI4732's receive settings");
     assert!(v.contains(&RadioCmd::AudioFilters(ferrite_core::msg::AudioFilters::STOCK)), "SND-15: every filter on");
-    assert_eq!(v.len(), 17 + ferrite_core::permit::SLOTS + 3 * 14);
+    assert_eq!(v.len(), 18 + ferrite_core::permit::SLOTS + 3 * 14); // R22: + Speaker boost
     // Stepping through channels faster than the commands drain: the slot goes out once, as it is now.
     let mut t = T::new();
     t.tap(Key::VfoMem);

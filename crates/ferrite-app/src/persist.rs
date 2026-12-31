@@ -966,7 +966,7 @@ mod tests {
         let mut b = App::new(leak(true), alert());
         b.restore_state(&mut SliceSource(&v.0), &store);
         assert_eq!(b.active, 2);
-        assert!(b.out.q.len() <= 25, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 25: TONE-21.5's volume
+        assert!(b.out.q.len() <= 26, "{} waiting: the queue (32) keeps room past the burst", b.out.q.len()); // 25: TONE-21.5's volume; 26: R22's Speaker boost
         assert_eq!(boot_cmds(&mut b)[0], Some(2), "MODE-6.5: the saved active slot reaches the Radio task");
     }
 

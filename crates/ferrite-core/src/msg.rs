@@ -80,6 +80,8 @@ pub enum RadioCmd {
     /// The CTCSS/DCS level sent: 0 low, 1 the calibration's, 2 high (TONE-16, 0 8 8 1; sent at start-up and when
     /// it changes).
     ToneLevel(u8),
+    /// W8CPT-SpaceOdyssey950 (R22): Speaker boost (0 7 3 5), 0 Off to 3 (+2 dB a step).
+    SpkBoost(u8),
     /// The transmit timeout in seconds, 30-600 (TX-30, 0 8 1; sent at start-up and when it changes): the UI
     /// unkeys at it, the Radio task's sequencer 5 s later as the backstop.
     TxTimeout(u16),

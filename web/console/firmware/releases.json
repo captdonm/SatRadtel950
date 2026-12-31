@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R22",
+   "version": "0.9.19",
+   "build": "5929d3f+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R22.ffw",
+   "notes": "Speaker boost (MENU 0 7 3 5): Off, +2, +4, +6 dB louder receive audio | Kerchunk: the quick mute now holds between watch turns"
+  },
+  {
    "release": "R21",
    "version": "0.9.19",
    "build": "4c0b610+",

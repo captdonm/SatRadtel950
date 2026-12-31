@@ -160,6 +160,15 @@ const AF_OUT_BASE: u16 = 0x6042;
 /// constant (`analysis/audio_path.md` §4, `analysis/calibration.md`). The start-up 0xB3FF (Gain2 +3.5 dB) is 8 dB
 /// hotter and distorted receive audio on the RT-950 Pro (Oct 12, 2026).
 pub const AF_GAIN_RX: u16 = 0xB2BF;
+/// W8CPT-SpaceOdyssey950 (R22): Speaker boost (0 7 3 5), 0 Off to 3: each step 2 dB more receive gain (Gain2 +4
+/// half-dB steps) over [`AF_GAIN_RX`]; at 3, Gain2 +1.5 dB, still under the start-up's +3.5 dB that distorted.
+pub static RX_BOOST: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+/// REG_48 for receive with `boost` (0-3) steps of 2 dB over stock's [`AF_GAIN_RX`].
+pub const fn af_gain_rx_boosted(boost: u8) -> u16 {
+    let b = if boost > 3 { 3 } else { boost } as u16;
+    AF_GAIN_RX + (b * 4 << 4)
+}
 /// REG_32, the frequency scan (stock's counter, 0x0801E1BC / 0x0801E1CC): scan time 0.8 s (bits 15:14 = 10),
 /// stock's other bits, enable in bit 0.
 const FREQ_SCAN_ON: u16 = 0x8245;
@@ -362,7 +371,7 @@ impl<B: Bus> Bk4829<B> {
     /// Stock's receive audio level, [`AF_GAIN_RX`] (written with each receive setup, as stock writes it with the AF
     /// route).
     pub fn af_gain_rx(&mut self) {
-        self.write(reg::AF_GAIN, AF_GAIN_RX);
+        self.write(reg::AF_GAIN, af_gain_rx_boosted(RX_BOOST.load(core::sync::atomic::Ordering::Relaxed)));
     }
 
     /// Receive on, as stock: REG_30 AF only, about 50 us ([`RX_ON_GAP_US`], the bus's busy wait), then the whole
@@ -682,3 +691,16 @@ pub fn scan_dhz(reg68: u16) -> u16 {
 
 /// The scan detector's counts per Hz, times 1000 (see [`scan_dhz`]).
 pub const SCAN_PER_HZ_X1000: u32 = 20_649;
+
+#[cfg(test)]
+mod boost_tests {
+    /// R22: Speaker boost: stock's REG_48 at Off, Gain2 +4 half-dB steps (2 dB) each step, at most three.
+    #[test]
+    fn speaker_boost_steps() {
+        assert_eq!(super::af_gain_rx_boosted(0), super::AF_GAIN_RX);
+        assert_eq!(super::af_gain_rx_boosted(1), 0xB2FF, "Gain2 0x2F");
+        assert_eq!(super::af_gain_rx_boosted(3), 0xB37F, "Gain2 0x37, +1.5 dB");
+        assert_eq!(super::af_gain_rx_boosted(9), 0xB37F, "never past three");
+        assert_eq!(super::af_gain_rx_boosted(3) & 0x000F, 0xF, "the AF DAC stays at 15");
+    }
+}
