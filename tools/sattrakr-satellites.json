@@ -1,7 +1,7 @@
 {
   "source": "W8CPT-SatTrakR satellite list. The SatTrakR app and other programs or AIs read this file.",
   "updated": "2026-12-30",
-  "count": 86,
+  "count": 87,
   "notes": "downlink_mhz = what you hear from the satellite, uplink_mhz = what you transmit to it, in MHz. null = none or unknown. Orbit data (TLEs) is NOT in this file: get it from CelesTrak or PE0SAT using norad_ids (or search_names when norad_ids is empty). Status changes often, so verify against https://status.amsat.org/ before relying on a satellite. on_by_default says whether the SatTrakR app switches the satellite on for a new user. mode = what the satellite does, in plain words. active = whether it is on all the time, on a schedule, or sometimes; \"Unknown, check status.amsat.org\" means that has not been confirmed. details = optional long description (up to 3000 characters). When a satellite has one, its pass page shows a \"Tap here to read all\" link that opens it in a window, and web links in it can be tapped.",
   "how_to_edit": "Add a satellite: copy a block, give it a new unique key, set name, group (FM Voice, SSTV, Linear/SSB, APRS, Data, TEVEL2 Group, Weather (receive only), Decommissioned (no signal) or Other (all keps)), downlink_mhz, uplink_mhz, norad_ids, search_names (UPPER CASE names as they appear in the orbit files), on_by_default and note. Remove a satellite from the app: add \"remove\": true to its block (do not just delete the block). Then raise count, set updated to today and publish the file.",
   "satellites": [
@@ -385,7 +385,7 @@
     },
     {
       "key": "LUCA",
-      "name": "Luca (RS90S, LUCA-1)",
+      "name": "Luca SSTV (RS90S, LUCA-1)",
       "group": "SSTV",
       "downlink_mhz": 437.18,
       "uplink_mhz": null,
@@ -399,9 +399,30 @@
         "RS90S"
       ],
       "pl_tone": null,
-      "on_by_default": true,
-      "note": "Launched Dec 28, 2025. GMSK USP (2k4, 4k8, 9k6) with SSTV/SSDV pictures, receive only.",
-      "mode": "SSTV/SSDV pictures, plus GMSK data (2k4, 4k8, 9k6); receive only",
+      "on_by_default": false,
+      "note": "Launched Dec 28, 2025. Sends SSTV pictures; the same satellite also sends digital SSDV pictures (see Luca SSDV). GMSK USP (2k4, 4k8, 9k6). Receive only.",
+      "mode": "SSTV pictures (analog), plus GMSK data (2k4, 4k8, 9k6); receive only",
+      "active": "Scheduled image passes; check SatNOGS"
+    },
+    {
+      "key": "LUCA-SSDV",
+      "name": "Luca SSDV (RS90S, LUCA-1)",
+      "group": "SSDV",
+      "downlink_mhz": 437.18,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67287
+      ],
+      "search_names": [
+        "LUCA",
+        "LUCA-1",
+        "LUČA-1",
+        "RS90S"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Launched Dec 28, 2025. Sends digital SSDV pictures; the same satellite also sends SSTV pictures (see Luca SSTV). GMSK USP (2k4, 4k8, 9k6). Receive only.",
+      "mode": "SSDV pictures (digital), plus GMSK data (2k4, 4k8, 9k6); receive only",
       "active": "Scheduled image passes; check SatNOGS"
     },
     {
@@ -486,7 +507,7 @@
     {
       "key": "RS83S",
       "name": "RS83S (LOBACHEVSKY)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.32,
       "uplink_mhz": null,
       "norad_ids": [],
@@ -503,7 +524,7 @@
     {
       "key": "MARINA",
       "name": "Marina (OM9MAR)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.68,
       "uplink_mhz": null,
       "norad_ids": [
@@ -602,7 +623,7 @@
     {
       "key": "RS61S",
       "name": "RS61S (239Alferov)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.27,
       "uplink_mhz": null,
       "norad_ids": [
@@ -642,7 +663,7 @@
     {
       "key": "RS92S1",
       "name": "RS92S1 (GEOSCAN-1)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 435.97,
       "uplink_mhz": null,
       "norad_ids": [
@@ -662,7 +683,7 @@
     {
       "key": "RS92S2",
       "name": "RS92S2 (Geoscan-2)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.16,
       "uplink_mhz": null,
       "norad_ids": [
@@ -682,7 +703,7 @@
     {
       "key": "RS92S4",
       "name": "RS92S4 (Geoscan-4)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 435.335,
       "uplink_mhz": null,
       "norad_ids": [
@@ -702,7 +723,7 @@
     {
       "key": "RS92S5",
       "name": "RS92S5 (Geoscan-5)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.66,
       "uplink_mhz": null,
       "norad_ids": [
@@ -722,7 +743,7 @@
     {
       "key": "BY70-4",
       "name": "BY70-4",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 437.443,
       "uplink_mhz": null,
       "norad_ids": [],
@@ -796,7 +817,7 @@
     {
       "key": "AO-123-SSDV",
       "name": "AO-123 SSDV (ASRTU-1)",
-      "group": "SSTV",
+      "group": "SSDV",
       "downlink_mhz": 436.21,
       "uplink_mhz": null,
       "norad_ids": [
