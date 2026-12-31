@@ -393,6 +393,8 @@ impl Radio {
         // APRS-56.5: the APRS slot's squelch read every tick (10 ms), not every poll (50 ms): a packet's flags may last
         // only 100 ms
         let wanted = set.count_ones() > 1 || self.aprs_slots != 0 || self.scans.iter().any(|s| s.running()) || self.counter.is_some() || self.scope.is_some() || self.seek.is_some() || xb;
+        // R19: a tone channel being heard ticks at 10 ms, so its end mutes within a tick (no kerchunk)
+        let wanted = wanted || self.quick_rx;
         ferrite_core::scan::fast_tick(self.sat.is_some(), self.path.keyed().is_some(), wanted)
     }
 

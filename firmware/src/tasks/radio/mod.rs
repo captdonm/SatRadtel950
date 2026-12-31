@@ -255,6 +255,11 @@ struct Radio {
     sq_bit_shut: [Option<u32>; 2],
     /// SQL-18.8: each chip's tone match, held through a short loss.
     tone_hold: [ferrite_core::softsq::ToneHold; 2],
+    /// W8CPT-SpaceOdyssey950 R19: each chip's tone-channel audio muted at the end of a signal, ahead of the holds
+    /// (no kerchunk); and whether a tone channel is being heard, so the tick runs at 10 ms and the mute lands quickly.
+    quick: [ferrite_core::softsq::QuickMute; 2],
+    quiet: [bool; 2],
+    quick_rx: bool,
     /// SQL-17: each chip's squelch open delay as last written (true: 0, for a scan step or the strip's look; false:
     /// stock's 7); None after a sleep or a scope start, so the next look or tick writes it.
     open_fast: [Option<bool>; 2],
@@ -993,6 +998,9 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             #[cfg(feature = "bench")]
             sq_bit_shut: [None; 2],
             tone_hold: [ferrite_core::softsq::ToneHold::DEFAULT; 2],
+            quick: [ferrite_core::softsq::QuickMute::DEFAULT; 2],
+            quiet: [false; 2],
+            quick_rx: false,
             open_fast: [None; 2],
             data_rx: [None; 2],
             path: Path::new(),

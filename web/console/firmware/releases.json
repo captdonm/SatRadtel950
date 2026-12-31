@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R19",
+   "version": "0.9.19",
+   "build": "990f474+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R19.ffw",
+   "notes": "No more repeater kerchunk: on a channel with an RX tone the speaker mutes the moment the signal ends"
+  },
+  {
    "release": "R18",
    "version": "0.9.19",
    "build": "f2ea1c2+",

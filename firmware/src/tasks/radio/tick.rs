@@ -268,6 +268,8 @@ impl Radio {
         let mut rise = [false; 2];
         let mut scan_open = [false; SLOTS];
         let mut scan_tone = [scan::Tone::Off; SLOTS];
+        let mut quick_rx = false; // R19
+        self.quiet = [false; 2];
         for n in 0..2u8 {
             let Some((s, _)) = self.tuned[n as usize] else { continue };
             if listening != Some(n) || s >= SLOTS as u8 {
@@ -287,6 +289,7 @@ impl Radio {
                 (self.soft_sq[n as usize], self.sq_key[n as usize]) = (Default::default(), self.tuned[n as usize]);
                 self.sq_at[n as usize] = now; // SQL-18.5: the first reading counts no time
                 (self.chip_sq[n as usize], self.tone_hold[n as usize]) = (Default::default(), Default::default());
+                self.quick[n as usize] = Default::default(); // R19
                 #[cfg(feature = "bench")]
                 {
                     self.sq_tuned[n as usize] = (now, false); // the squelch timing log: from this retune
@@ -381,6 +384,12 @@ impl Radio {
             let probing = self.hints[s as usize].probing();
             let matched = self.slots[s as usize].toned(open, &st);
             toned[n as usize] = !probing && self.tone_hold[n as usize].step(matched, open, dt); // SQL-18.8
+            // R19: the tone channel's audio muted the moment its signal ends (the kerchunk), the holds above
+            // keeping receive itself; a monitor (SIDE1) or the APRS slot's decoder is left as it was
+            let rx_tone = self.slots[s as usize].rx_tone;
+            let quiet = self.quick[n as usize].step(rx_tone != 0 && !aprs, st.squelch_open, radio_chip::tone_heard(rx_tone, &st), dt);
+            self.quiet[n as usize] = quiet && self.monitor & 1 << s == 0;
+            quick_rx |= rx_tone != 0 && !aprs && toned[n as usize];
             let sl = &mut self.live.slots[s as usize];
             // SQL-12.4: home's and the watch's meters show the level while the squelch is open or the slot is
             // monitored, else empty (as stock); the squelch screen reads `rssi_raw`, the level as read (SQL-12.1).
@@ -416,6 +425,7 @@ impl Radio {
             }
         }
         self.aprs_squelch(aprs_open);
+        self.quick_rx = quick_rx;
         Heard { listening, sq, heard, toned, rise, scan_open, scan_tone }
     }
 
@@ -531,7 +541,9 @@ impl Radio {
                 };
                 #[cfg(not(feature = "bench"))]
                 let normal = AfOut::Normal;
-                self.chip(n).af_out(if Some(n) == decode_chip { normal } else { AfOut::Mute });
+                // R19: a tone channel's tail muted at once (`quiet`), whatever the holds still say
+                let out = if Some(n) == decode_chip && !self.quiet[n as usize] { normal } else { AfOut::Mute };
+                self.chip(n).af_out(out);
             }
         }
         self.bcast_audio(now, audio_chip.is_some());
