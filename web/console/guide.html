@@ -37,7 +37,7 @@
 <body>
 <header>
   <h1><span class="g">W8CPT-SpaceOdyssey950</span> <span class="y">Guides</span></h1>
-  <div class="sub">How to install it, keep your satellites and TLEs fresh, and record satellite passes, voice and SSTV.</div>
+  <div class="sub">How to install it, keep your satellites and TLEs fresh, record voice passes and keep SSTV pictures.</div>
   <nav class="top"><a href="/">🛰️ Satellites and TLEs</a><a href="/update.html">⬆ Install or update firmware</a></nav>
 </header>
 <main>
@@ -47,13 +47,13 @@
       <li><a href="#need">What you need</a></li>
       <li><a href="#ferrite">Install the official Ferrite first</a></li>
       <li><a href="#install">Update to W8CPT-SpaceOdyssey950</a></li>
-      <li><a href="#changes">What's removed and what's kept</a></li>
+      <li><a href="#changes">What's kept, added and given up</a></li>
       <li><a href="#tle">Update satellites and TLEs</a></li>
       <li><a href="#sources">Where the TLEs come from</a></li>
       <li><a href="#pass">The satellite pass screen</a></li>
       <li><a href="#voice">Record an FM voice pass</a></li>
-      <li><a href="#sstv">Record an SSTV pass</a></li>
-      <li><a href="#play">Play back, decode and log</a></li>
+      <li><a href="#sstv">SSTV on a pass</a></li>
+      <li><a href="#play">Recordings and pictures on a computer or phone</a></li>
       <li><a href="#help">If something goes wrong</a></li>
     </ol>
   </div>
@@ -93,39 +93,45 @@
   </section>
 
   <section id="install">
-    <h2>4. Update to W8CPT-SpaceOdyssey950 <span class="soon">first recorder release coming</span></h2>
-    <p>With Ferrite on the radio, open the <a href="/update.html">install page</a> in Chrome or Edge and follow its 7 steps:</p>
+    <h2>4. Update to W8CPT-SpaceOdyssey950</h2>
+    <p>With Ferrite on the radio, open the <a href="/update.html">install page</a> in Chrome or Edge, with Ferrite Console closed, and follow its 7 steps:</p>
     <ol>
       <li><b>Radio:</b> tick the disclaimer, plug in, turn on, click <b>Detect Radio</b>.</li>
-      <li><b>Version:</b> pick the newest W8CPT-SpaceOdyssey950 build.</li>
-      <li><b>Things you need</b> and <b>4 If a problem occurs:</b> read them and tick the boxes.</li>
-      <li><b>Save your channels:</b> confirm you made a backup in Ferrite Console.</li>
-      <li><b>Install:</b> the firmware goes in through the radio's bootloader, then its texts, logo and fonts over the cable.
-        <b>Don't unplug the radio</b> (about 2 to 3 minutes).</li>
-      <li><b>Check:</b> the page reconnects and confirms the version.</li>
+      <li><b>Version:</b> pick the newest release (marked <b>Newest</b>); each lists what's new in it.</li>
+      <li><b>Things you need</b> and <b>If a problem occurs:</b> read them and tick the boxes.</li>
+      <li><b>Save your channels:</b> confirm you made a backup in Ferrite Console (Radio Settings › Back up everything).</li>
+      <li><b>Install:</b> <b>don't unplug the radio</b> (about 2 to 3 minutes).</li>
+      <li><b>Check:</b> the page reconnects and confirms the release, for example <b>W8CPT-SpaceOdyssey950 R17 (from Ferrite v0.9.19, tx build)</b>.</li>
     </ol>
+    <p>A release's notes say when to delete your recordings first (when the recording space moves): save them on the
+      <a href="/recordings.html">Recordings page</a>, then on the radio Recorded › <kbd>*</kbd> twice.</p>
     <div class="risk" style="margin-top:12px"><b>⚠️ Don't install Ferrite's own updates over W8CPT-SpaceOdyssey950.</b>
       Once your radio runs W8CPT-SpaceOdyssey950, update it only from this site's <a href="/update.html">install page</a>.
-      An update from Ferrite Console (Firmware › Update) replaces W8CPT-SpaceOdyssey950 with plain Ferrite: the recorder and
-      the extra SSTV modes are gone, and your recordings can be erased. Ferrite's improvements come to you inside
-      W8CPT-SpaceOdyssey950 updates, after W8CPT has tested them on his own radio. Ferrite Console is still fine for backups.</div>
+      An update from Ferrite Console (Firmware › Update) replaces it with plain Ferrite: the recorder is gone and your recordings can be
+      erased. Ferrite's improvements come to you inside W8CPT-SpaceOdyssey950 releases, after W8CPT has tested them on his own radio.
+      Ferrite Console is still fine for backups.</div>
   </section>
 
   <section id="changes">
-    <h2>5. What's removed and what's kept</h2>
-    <p>To record whole passes on the radio, W8CPT-SpaceOdyssey950 gives up some of Ferrite's features and uses their storage for recordings:
-      about <b>1.45 MB, about 9.7 minutes of FM voice</b> (or about 4 Robot 36 or 2 PD120 pictures). A later phase trims more, for about
-      <b>2.0 MB (about 13.5 minutes)</b>.</p>
+    <h2>5. What's kept, what's added, what's given up</h2>
+    <p><b>Kept, as Ferrite has it:</b> channels (4,000), zones and scans, APRS (also on satellites), ACARS, CW, DSC, FT8/FT4, WSPR,
+      HF receive, fox hunting, satellite mode with full duplex, GPS and waypoints, Bluetooth, and Ferrite's own SSTV decoder
+      (Robot 36, Martin M1, Scottie S1, PD90, PD120).</p>
     <table>
-      <tr><th>Feature</th><th>In W8CPT-SpaceOdyssey950</th></tr>
-      <tr><td>ACARS, CW, DSC, FT8 / FT4, WSPR</td><td>Removed</td></tr>
-      <tr><td>Menu languages other than English</td><td>Removed (English only)</td></tr>
-      <tr><td>Saved SSTV pictures</td><td>Replaced: the radio keeps the recording and redraws the picture with <b>View picture</b></td></tr>
-      <tr><td>Channels / GPS waypoints</td><td>Later phase: 100 each (Ferrite holds 4,000 and 2,032)</td></tr>
-      <tr><td>APRS (also on satellites), HF receive, fox hunting, full duplex</td><td>Kept</td></tr>
-      <tr><td>SSTV receive</td><td>Kept, with <b>21 modes</b> (Ferrite has 5), including PD180 for the ISS</td></tr>
-      <tr><td>Pass recording</td><td><b>Added</b>: PF2 records voice; SSTV records by itself</td></tr>
+      <tr><th>Added or changed</th><th>In W8CPT-SpaceOdyssey950</th></tr>
+      <tr><td>Satellites and TLEs</td><td>From W8CPT-SatTrakR, loaded from this site (section 6)</td></tr>
+      <tr><td>Voice recording on passes</td><td><kbd>PF2</kbd> on the pass page: about <b>8 minutes</b> in all</td></tr>
+      <tr><td>Squelch on passes</td><td>Closed (level 5) until the rise, opens at the rise, closes at the set</td></tr>
+      <tr><td>Duplex and power on passes</td><td>Every pass starts at <b>half duplex and High</b></td></tr>
+      <tr><td>SSTV pictures kept</td><td>The <b>last 4</b> received (Ferrite keeps the newest one)</td></tr>
+      <tr><td>SSTV on a pass</td><td>The picture page opens by itself when a picture starts</td></tr>
+      <tr><td>Deleting</td><td>Pictures and recordings, on the radio and on the <a href="/recordings.html">Recordings page</a></td></tr>
+      <tr><td>GPS</td><td>Last known position until a new fix; <b>Auto</b> turns the GPS on for passes until the radio has the time</td></tr>
+      <tr><td>Quick keys</td><td>Hold <kbd>0</kbd>: satellite passes · hold <kbd>8</kbd>: GPS position</td></tr>
     </table>
+    <p><b>Given up:</b> loading your own pictures to send from Ferrite Console (those slots keep received pictures; the radio still sends
+      the test card or a received picture), and storage Ferrite holds for features it hasn't built yet (a second menu language, a boot
+      animation, bigger fonts, the packet mailbox), now used for recordings.</p>
   </section>
 
   <section id="tle">
@@ -140,7 +146,7 @@
       <li><b>2 Connect the radio:</b> plug in, turn the radio on, click <b>Connect</b>, pick the cable's port (usually <b>USB-SERIAL CH340</b>).</li>
       <li><b>3 Update TLEs on the radio:</b> click <b>Update TLEs on radio</b>. The page saves a backup of the radio's satellites to your
         Downloads, sends the new list and reads it back to check. <b>Restore a backup…</b> puts an old list back.</li>
-      <li>On the radio, <kbd>MENU</kbd> <kbd>0</kbd> <kbd>3</kbd> <kbd>6</kbd> shows the pass list with your satellites.</li>
+      <li>On the radio, hold <kbd>0</kbd> (or <kbd>MENU</kbd> <kbd>0</kbd> <kbd>3</kbd> <kbd>6</kbd>) for the pass list with your satellites.</li>
     </ol>
     <p>Each satellite on the page shows how old its TLE is, in yellow past 7 days. Sending satellites from Ferrite Console later replaces this
       list; send it again from the page to put it back.</p>
@@ -155,76 +161,68 @@
       <tr><td>TLEs the server doesn't have</td><td><b>CelesTrak</b>'s amateur list, directly</td></tr>
       <tr><td>If the list can't be reached</td><td>A saved copy kept with the page (a yellow note says so)</td></tr>
     </table>
-    <p>Each satellite becomes one radio satellite with up to 5 transponders (the ISS: FM voice, school contacts, SSTV and APRS). SSTV downlinks
-      are marked SSTV so the radio and its recorder know them. Left out, and listed on the page with why: <b>linear (SSB)</b> satellites such as
-      RS-44 (the satellite mode is FM only), <b>data</b> and <b>SSDV</b> satellites, and <b>decommissioned</b> ones. An uplink outside
-      2 m and 70 cm (HADES-L's 10 m) loads as receive only.</p>
+    <p>Each satellite becomes one radio satellite with up to 5 transponders (the ISS: FM voice, school contacts, SSTV and APRS). Left out, and
+      listed on the page with why: <b>linear (SSB)</b> satellites such as RS-44 (the satellite mode is FM only), <b>data</b> and <b>SSDV</b>
+      satellites (digital pictures the radio can't decode), and <b>decommissioned</b> ones. An uplink outside 2 m and 70 cm loads as receive only.</p>
   </section>
 
   <section id="pass">
     <h2>8. The satellite pass screen</h2>
-    <p>Pick a satellite from the pass list (<kbd>MENU</kbd> <kbd>0</kbd> <kbd>3</kbd> <kbd>6</kbd>) to open its pass screen. Its keys:</p>
+    <p>Hold <kbd>0</kbd> on the main screen for the pass list, pick a pass, <kbd>OK</kbd>. Its keys:</p>
     <table>
       <tr><th>Key</th><th>Does</th></tr>
-      <tr><td><kbd>PTT</kbd></td><td>Talk on the uplink</td></tr>
-      <tr><td><kbd>PF1</kbd></td><td>Squelch open / closed (open is best on passes)</td></tr>
-      <tr><td><kbd>PF2</kbd> <span class="soon">W8CPT-SpaceOdyssey950</span></td><td>Start / stop recording</td></tr>
-      <tr><td><kbd>◀</kbd> <kbd>▶</kbd></td><td>Fine-tune the Doppler</td></tr>
+      <tr><td><kbd>PTT</kbd></td><td>Talk on the Doppler-corrected uplink</td></tr>
+      <tr><td>Hold <kbd>2</kbd></td><td>Uplink power: Low · Mid · High (every pass starts at High)</td></tr>
+      <tr><td><kbd>*</kbd></td><td>Half duplex / full duplex (every pass starts at half duplex; full duplex: hear yourself come back)</td></tr>
+      <tr><td><kbd>SIDE1</kbd></td><td>Downlink squelch by hand for this pass</td></tr>
+      <tr><td><kbd>PF2</kbd></td><td>Start / stop a voice recording</td></tr>
+      <tr><td><kbd>◀</kbd> <kbd>▶</kbd></td><td>Fine-tune the downlink</td></tr>
       <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Choose the transponder (ISS: FM, school contacts, SSTV, APRS)</td></tr>
-      <tr><td><kbd>*</kbd></td><td>Full duplex / half duplex (full duplex: hear your own signal come back)</td></tr>
       <tr><td><kbd>0</kbd></td><td>Pointing page: where to aim the antenna</td></tr>
-      <tr><td>Hold <kbd>2</kbd></td><td>Uplink power</td></tr>
+      <tr><td><kbd>#</kbd></td><td>SSTV transponder: the picture page (it also opens by itself)</td></tr>
       <tr><td>Hold <kbd>MENU</kbd></td><td>The satellite's options</td></tr>
     </table>
-    <p><b>Before a pass:</b> fresh TLEs (section 6), the radio's GPS fix or your fixed position set (<kbd>MENU</kbd> <kbd>0</kbd> <kbd>6</kbd> <kbd>9</kbd>),
-      squelch open, full duplex on for FM voice satellites.</p>
+    <p><b>Squelch by itself:</b> closed (level 5) while you wait, open at the rise, closed at the set. <b>Before a pass:</b> fresh TLEs
+      (section 6) and a GPS fix, a fixed position (<kbd>MENU</kbd> <kbd>0</kbd> <kbd>6</kbd> <kbd>9</kbd>) or the last known one. With no clock
+      yet, GPS on <b>Auto</b> (<kbd>MENU</kbd> <kbd>0</kbd> <kbd>6</kbd> <kbd>1</kbd>) gets it, and so does any page of this site when it connects.</p>
   </section>
 
   <section id="voice">
-    <h2>9. Record an FM voice pass <span class="soon">first recorder release coming</span></h2>
+    <h2>9. Record an FM voice pass</h2>
     <ol>
       <li>Open the satellite's pass screen a few minutes before it rises.</li>
       <li>When it comes up (or just before), short press <kbd>PF2</kbd>. <b>REC</b> shows in red with the time recorded.</li>
-      <li>Work the pass: aim, talk with <kbd>PTT</kbd>. The recording keeps the downlink, so you hear your own calls come back in full duplex.</li>
-      <li>Short press <kbd>PF2</kbd> again to stop, or let it stop by itself when the recording space is full (what's recorded is kept).</li>
+      <li>Work the pass: aim, talk with <kbd>PTT</kbd>.</li>
+      <li>Short press <kbd>PF2</kbd> again to stop, or let it stop by itself when the space is full (what's recorded is kept).</li>
     </ol>
-    <p>Voice records at 5 kHz, about <b>9.7 minutes</b> in all. Each recording is named with the satellite and the GPS time in UTC, for example
-      <b>ISS 2026-12-21 1832Z</b>, ready for your log.</p>
+    <p>About <b>8 minutes</b> in all, enough for a whole ISS pass and more. Each recording is named with the satellite and the GPS time in UTC,
+      for example <b>ISS 2026-12-31 0435Z</b>. On the pass list, <kbd>0</kbd> opens <b>Recorded</b>: <kbd>#</kbd> twice deletes the one picked,
+      <kbd>*</kbd> twice deletes all.</p>
   </section>
 
   <section id="sstv">
-    <h2>10. Record an SSTV pass <span class="soon">first recorder release coming</span></h2>
+    <h2>10. SSTV on a pass</h2>
     <ol>
-      <li>Open the pass screen and pick the SSTV transponder (<kbd>1</kbd>–<kbd>5</kbd>; the page marks it SSTV when it loads the satellites).</li>
-      <li><b>Nothing to press:</b> each picture records by itself when its start tone arrives. If the start was missed, the picture's sync
-        pulses start it anyway.</li>
-      <li>The picture draws live on the screen as it comes in; the recording stops by itself when it ends.</li>
-      <li><kbd>PF2</kbd> also works on SSTV satellites, to record the whole pass by hand.</li>
+      <li>Open the pass screen and pick the SSTV transponder (<kbd>1</kbd>–<kbd>5</kbd>).</li>
+      <li><b>Nothing to press:</b> when a picture starts, the picture page opens by itself and you watch it come in. <kbd>#</kbd> or
+        <kbd>BACK</kbd> takes you back to the pass page; the next picture opens it again.</li>
+      <li>Every picture is saved. The radio keeps the <b>last 4</b>.</li>
     </ol>
-    <p>Quality is picked by the mode: pictures of a minute or less (Robot 36, Robot 24, Martin M2, PD50) record at 8-bit for the cleanest picture,
-      longer ones (PD90, PD120, PD180 and the rest) at 4-bit so a whole pass fits. All <b>21 SSTV modes</b> are decoded: Robot 24, 36, 72 ·
-      Martin M1, M2 · Scottie S1, S2, DX · PD50, 90, 120, 160, 180, 240, 290 · Wraase SC2-60, 120, 180 · Pasokon P3, P5, P7.</p>
+    <p>On the SSTV screen (<kbd>MENU</kbd> <kbd>0</kbd> <kbd>3</kbd> <kbd>7</kbd>): <kbd>◀</kbd> <kbd>▶</kbd> steps through the pictures,
+      <kbd>#</kbd> picks the receive mode, <kbd>OK</kbd> sends the picture shown, <kbd>*</kbd> then <kbd>*</kbd> deletes it, <kbd>*</kbd> then
+      <kbd>0</kbd> deletes all. Modes: Robot 36, Martin M1, Scottie S1, PD90, PD120 (the ISS usually sends PD120).</p>
   </section>
 
   <section id="play">
-    <h2>11. Play back, decode and log <span class="soon">first recorder release coming</span></h2>
-    <h3>On the radio</h3>
+    <h2>11. Recordings and pictures on a computer or phone</h2>
+    <p>The <a href="/recordings.html">Recordings page</a> reads the radio by cable (Ferrite Console closed) or by Bluetooth from an Android phone in Chrome:</p>
     <ul>
-      <li>The <b>Recordings</b> list shows each one by satellite and UTC time.</li>
-      <li><b>Play</b> plays it out loud. An SSTV recording gets a start tone added in front, so phone apps know the mode.</li>
-      <li><b>View picture</b> redraws an SSTV picture on the radio's screen in a few seconds, silently.</li>
-      <li><b>Delete</b> one, or <b>Delete all</b> to clear the space for the next pass.</li>
+      <li><b>Voice recordings:</b> play, save as WAV, delete one, or delete all.</li>
+      <li><b>SSTV pictures:</b> view, save as PNG, delete one, or delete all.</li>
+      <li>Every delete asks first, and the radio does it as its own keys do.</li>
     </ul>
-    <h3>SSTV pictures on your phone</h3>
-    <ol>
-      <li>Open the <b>Robot36</b> app on an Android phone.</li>
-      <li>Play the recording on the radio with the volume up, and hold the phone's microphone near the radio's speaker.</li>
-      <li>Robot36 decodes the picture; save it there.</li>
-    </ol>
     <h3>Logging voice contacts</h3>
-    <p>Play the voice recording back and write down each callsign and grid you hear. The recording's name gives the satellite and the UTC time
-      of the pass.</p>
-    <div class="note">Coming later: recordings copied to a computer as WAV files over the cable, from this site.</div>
+    <p>Play the recording and write down each callsign and grid you hear. Its name gives the satellite and the UTC time of the pass.</p>
   </section>
 
   <section id="help">
