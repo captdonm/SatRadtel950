@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R18",
+   "version": "0.9.19",
+   "build": "f2ea1c2+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R18.ffw",
+   "notes": "Full duplex, power and hand squelch stay as you set them for the whole pass | Clearer message on receive-only transponders (No uplink here, press 1 to 5)"
+  },
+  {
    "release": "R17",
    "version": "0.9.19",
    "build": "c38e7b1+",

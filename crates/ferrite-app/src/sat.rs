@@ -39,6 +39,10 @@ pub const POWER_BARS: [i32; 3] = [2, 3, 5];
 /// SAT-12: the alarm's toast stays this long (OK on it opens the pass page).
 pub const TOAST_MS: u32 = 8_000;
 
+/// W8CPT-SpaceOdyssey950 (R18): two rise times this close are the same pass (a satellite comes round every 90 min
+/// or more; a recomputed rise moves by seconds).
+pub(crate) const SAME_PASS_S: u32 = 20 * 60;
+
 /// What the App keeps for satellite mode (about 60 bytes; the passes are the source's).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SatUi {
@@ -360,7 +364,9 @@ impl App {
         use ferrite_core::txplan::{self, Refusal};
         let Some((p, _, t, _)) = self.sat_cur() else { return };
         if !t.tx() {
-            return transmit::refuse(self, SAT_SLOT, Refusal::ReceiveOnlyHere);
+            // W8CPT-SpaceOdyssey950 (R18): a receive-only transponder (the ISS's SSTV or STEM downlink, say) said
+            // Ferrite's HF words ("below 18 MHz ... SI4732"); say what it is and how to get to one with an uplink
+            return self.show_toast(b"No uplink here", b"Press 1 to 5", false);
         }
         if self.qmenu.is_some() || self.remote_tx_refused() {
             return;
@@ -536,7 +542,9 @@ impl App {
     /// still change them for the pass.
     pub(crate) fn sat_tx_defaults(&mut self, on_pass: bool) {
         let Some(p) = self.sat.cur.filter(|_| on_pass) else { return };
-        if self.sat.tx_set_for == (p.sat, p.aos) {
+        // the same pass, even when its rise time moves as it is worked out again (R18: * to FD kept snapping back)
+        if self.sat.tx_set_for.0 == p.sat && self.sat.tx_set_for.1.abs_diff(p.aos) < SAME_PASS_S {
+            self.sat.tx_set_for.1 = p.aos;
             return;
         }
         self.sat.tx_set_for = (p.sat, p.aos);
@@ -551,7 +559,8 @@ impl App {
     pub(crate) fn sat_squelch_auto(&mut self, on_pass: bool) {
         let a = self.active;
         let cur = self.sat.cur.filter(|_| on_pass);
-        if cur.is_some_and(|p| p.aos == self.sat.sq_hand) {
+        if let Some(p) = cur.filter(|p| self.sat.sq_hand != 0 && p.aos.abs_diff(self.sat.sq_hand) < SAME_PASS_S) {
+            self.sat.sq_hand = p.aos; // R18: the hand squelch holds when the rise time moves
             return;
         }
         if !on_pass {

@@ -1310,4 +1310,15 @@ fn every_pass_starts_half_duplex_and_high() {
     t.hold(Key::Digit(2)); // High → Low for this pass
     t.wait(1100);
     assert_eq!(t.app.sat_data().prefs(1).power, 0, "a change during the pass holds");
+    t.tap(Key::Star); // half → full duplex
+    t.wait(1100);
+    assert!(!t.app.sat_data().prefs(1).hd, "* gives full duplex");
+    // R18: the passes worked out again from a new GPS fix, the rise time moved: still the same pass, full duplex stays
+    let now = t.app.sat_now().unwrap();
+    t.app.sat_clock(Some(now), true, Some((HERE.0 + 3_000_000, HERE.1, HERE.2)));
+    t.wait(5000);
+    let moved = t.app.sat.cur.unwrap().aos;
+    assert!(moved != p.aos && moved.abs_diff(p.aos) < 120, "the rise moved a little: {} → {moved}", p.aos);
+    let pr = t.app.sat_data().prefs(1);
+    assert!(!pr.hd && pr.power == 0, "full duplex and Low hold when the rise time moves: {pr:?}");
 }
