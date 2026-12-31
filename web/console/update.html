@@ -97,6 +97,23 @@ async function dropPort() {
   try { await st.port?.close(); } catch { /* closed */ }
   st.port = null; st.link = null;
 }
+// Any Ferrite (0.8.0 or later, storage layout 3) is fine to install over: SpaceOdyssey950 mounts what every Ferrite
+// release since 0.8.0 left in flash (ferrite-store's upgrade test) and reads a newer, longer settings record's front.
+const BASE = "0.9.19", LAYOUT = 3;
+const vnum = (v) => String(v || "").replace(/^v/, "").split(/[ +-]/)[0].split(".").map((n) => parseInt(n, 10) || 0);
+const vcmp = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+const CONSOLE_WAY = "Install it once with Ferrite Console: download this release's .ffw (the Download link in Step 2's list), open Ferrite Console "
+  + "and install that file as a firmware update. Console moves the data to the new layout. After that, this page installs every update.";
+function versionNote(r) {
+  if (r.layout !== LAYOUT || r.data !== LAYOUT)
+    return { cls: "bad", text: `This radio keeps its data in storage layout ${r.data} (Ferrite from before 0.8.0); SpaceOdyssey950 uses layout ${LAYOUT}. ${CONSOLE_WAY}` };
+  if (r.ed) return { cls: "ok", text: "Already on W8CPT-SpaceOdyssey950: any release installs over it." };
+  const c = vcmp(r.version, BASE);
+  if (c < 0) return { cls: "ok", text: `Ferrite ${r.version} is older than ${BASE}: fine. Installing brings it up to Ferrite ${BASE} with SpaceOdyssey950, and keeps your channels, zones, waypoints and settings (checked against every Ferrite release since 0.8.0).` };
+  if (c > 0) return { cls: "ok", text: `Ferrite ${r.version} is newer than ${BASE}, this release's base: fine. Everything Ferrite ${BASE} knows is kept; a setting Ferrite added after ${BASE} goes back to its default. Save your channels in Step 5 as always.` };
+  return { cls: "ok", text: `Ferrite ${BASE}: the version this release is built on.` };
+}
+
 const radioLine = (r) => (r.ed ? `${r.ed.edition} ${r.ed.release} (from Ferrite ${r.version}, ${r.build} build)` : `Ferrite ${r.version} (${r.build} build)`)
   + `, storage layout ${r.layout}${r.data !== r.layout ? ` (data in layout ${r.data})` : ""}`;
 
@@ -107,7 +124,7 @@ const VIEWS = [
     <div class="radio-pick"><img src="/icon-fw-192.png" alt=""><div><b>Radtel RT-950 Pro</b><span class="tag">Supported</span><br>
       <span class="dim">Also sold under other names on the same hardware. Not for the RT-950 (non-Pro) or other radios.</span></div></div>
     <div class="row"><button class="ghost" id="detect">Detect Radio</button><span class="dim">Connect the radio, turn it on, then click Detect Radio.</span></div>
-    <div class="msg" id="detMsg">${st.radio ? `<span class="ok">Found: ${esc(radioLine(st.radio))}</span>` : ""}</div>
+    <div class="msg" id="detMsg">${st.radio ? `<span class="${versionNote(st.radio).cls}">Found: ${esc(radioLine(st.radio))}<br>${esc(versionNote(st.radio).text)}</span>` : ""}</div>
     <div class="box y"><b>⚠️ Install at your own risk.</b> W8CPT-SpaceOdyssey950 is <b>experimental firmware</b>. Every release is
       tested by W8CPT on his own Radtel RT-950 Pro before it is published, and W8CPT will never release a version that hasn't been
       tested and works on his own radio. It is still experimental firmware, and you use it at your own risk.</div>
@@ -126,7 +143,7 @@ const VIEWS = [
       <li>The radio's <b>programming cable</b> (USB), pushed fully into the radio's side jack.</li>
       <li><b>Chrome or Edge</b> on a Windows, Mac or Linux computer (phones and Firefox can't reach the cable).</li>
       <li>The radio <b>charged above 50%</b>. Don't unplug it or turn it off while it installs (about 2 to 3 minutes).</li>
-      <li>The radio already running <b>Ferrite or W8CPT-SpaceOdyssey950</b>. On Radtel's own firmware, first install the official Ferrite with Ferrite Console (it takes the full backup that first install needs).</li>
+      <li>The radio already running <b>Ferrite (any version from 0.8.0 on, older or newer than ${BASE}) or W8CPT-SpaceOdyssey950</b>. On Radtel's own firmware, first install the official Ferrite with Ferrite Console (it takes the full backup that first install needs).</li>
       <li><b>Ferrite Console closed</b>, and any other program using the cable: only one can use it at a time.</li>
     </ul>
     <label class="chk"><input type="checkbox" id="need" ${st.need ? "checked" : ""}> I have all of these.</label>
@@ -210,8 +227,10 @@ async function listVersions() {
     const news = (v.notes || "").split(" | ").filter(Boolean);
     d.innerHTML = `<b>${v.release ? `W8CPT-SpaceOdyssey950 ${esc(v.release)}` : esc(v.version)}</b> ${i === 0 ? '<span class="tag">Newest</span>' : ""}
       <span class="dim">from Ferrite ${esc(v.version)} · build ${esc(v.build)} · ${esc(v.date || "")}</span>
+      · <a href="/firmware/${encodeURIComponent(v.file)}" download="${esc(v.file)}" class="dl">Download .ffw</a> <span class="dim">(for Ferrite Console)</span>
       ${news.length ? `<div class="dim" style="margin-top:4px">What's new:</div><ul style="margin:4px 0 0 18px">${news.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`;
-    d.onclick = async () => {
+    d.onclick = async (ev) => {
+      if (ev.target.closest("a.dl")) return; // the download link saves the file, it doesn't pick the build
       $("verMsg").className = "msg dim"; $("verMsg").textContent = `Downloading ${v.file}…`;
       try {
         const r = await fetch(`/firmware/${encodeURIComponent(v.file)}`, { cache: "no-store" });
@@ -238,7 +257,7 @@ async function install() {
     log(`Radio: ${radioLine(st.radio)}`);
     if (st.radio.layout !== f.layout || st.radio.data !== f.layout) {
       throw new Refused([`the radio stores layout ${st.radio.layout} (data in ${st.radio.data}); this build uses layout ${f.layout}. `
-        + "A change of layout moves the data: install this one with Ferrite Console."]);
+        + CONSOLE_WAY]);
     }
     phase("Step 1 of 2: the firmware, through the radio's bootloader. Don't unplug the radio.");
     await flashMcu(st.port, f.btf, log, prog);
@@ -301,7 +320,8 @@ function render() {
       m.className = "msg dim"; m.textContent = "Connecting…";
       await dropPort();
       await connect();
-      m.className = "msg ok"; m.textContent = `Found: ${radioLine(st.radio)}`;
+      const n = versionNote(st.radio);
+      m.className = `msg ${n.cls}`; m.textContent = `Found: ${radioLine(st.radio)}\n${n.text}`;
     } catch (e) {
       await dropPort();
       m.className = "msg bad";
