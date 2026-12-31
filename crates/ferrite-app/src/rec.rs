@@ -211,7 +211,7 @@ impl App {
 
     /// Seconds left in the area at voice's rate (the screen's "left"), None before the first scan.
     pub fn rec_left_secs(&self, sstv: bool) -> Option<u32> {
-        let codec = if sstv { Codec::Adpcm8k } else { Codec::Adpcm4k };
+        let codec = if sstv { Codec::Adpcm8k } else { Codec::Adpcm3k4 }; // R16: voice at 3 bits
         let ix = self.rec.ix.as_ref()?;
         let used = self.rec.writer.as_ref().map_or(0, |w| w.samples() / codec.per_page() * satrec::PAGE);
         let secs = ix.secs_left(&AREA, codec);
@@ -291,6 +291,15 @@ impl App {
         if store::delete(&mut f, &AREA, &e).is_ok() {
             self.rec_forget(&e);
         }
+    }
+
+    /// R16: the recording whose header is at area offset `at` deleted (the Recordings page's Delete); false: none
+    /// kept there.
+    pub fn rec_delete_at(&mut self, at: u32, st: &impl ChannelStore) -> bool {
+        let Some(ix) = self.rec.ix else { return false };
+        let Some(k) = ix.live().position(|e| e.at == at) else { return false };
+        self.rec_delete(k, st);
+        true
     }
 
     /// Delete them all: a sector a turn (about 45 ms each) while the recorder is idle.
@@ -388,7 +397,7 @@ impl App {
         let meta = if sstv {
             Meta { codec: sstv_codec(vis), kind: Kind::Sstv, vis, flags: auto as u8, sat, utc }
         } else {
-            Meta { codec: Codec::Adpcm4k, kind: Kind::Voice, vis: 0, flags: 0, sat, utc }
+            Meta { codec: Codec::Adpcm3k4, kind: Kind::Voice, vis: 0, flags: 0, sat, utc }
         };
         let mut f = QFlash { d, pend: &mut self.rec.pend };
         match Writer::begin(&mut f, &AREA, &ix, meta) {

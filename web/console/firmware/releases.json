@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R16",
+   "version": "0.9.19",
+   "build": "fc3b333+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R16.ffw",
+   "notes": "Voice recording about 8 minutes (3-bit) | Delete SSTV pictures on the radio: SSTV screen, * then * (this one) or * then 0 (all) | Delete recordings and pictures from the Recordings page | Before installing: delete all recordings (Recorded, star twice)"
+  },
+  {
    "release": "R15",
    "version": "0.9.19",
    "build": "2b803d2+",

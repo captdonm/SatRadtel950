@@ -986,3 +986,19 @@ fn the_screens_pixels_come_as_events() {
     };
     assert!(!r.p.screen(1000, true, &mut get, &mut out) && !r.p.screen_wanted().0, "unsubscribed");
 }
+
+/// W8CPT-SpaceOdyssey950 (R16): SPACE_DELETE, the Recordings page's deletes: every picture and every recording
+/// asked for anyway (nothing kept is fine), one that isn't there `bad argument`, an unknown kind too; busy while a
+/// recording is under way.
+#[test]
+fn space_delete_over_the_link() {
+    let mut r = Rig::new();
+    assert_eq!(r.ask(Port::Cable, msg::HELLO, &[ferrite_core::link::PROTOCOL]), 0);
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[3]), 0, "every picture");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[1]), 0, "every recording");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[2, 0]), Status::BadArg as u8, "no picture in slot 0");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[2, 9]), Status::BadArg as u8, "no slot 9");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[0, 0, 0, 0, 0]), Status::BadArg as u8, "no recording there");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[0, 1]), Status::BadArg as u8, "short");
+    assert_eq!(r.ask(Port::Cable, msg::SPACE_DELETE, &[7]), Status::BadArg as u8, "unknown kind");
+}

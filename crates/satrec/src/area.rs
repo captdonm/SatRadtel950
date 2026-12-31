@@ -19,7 +19,7 @@ const SCREENS_KEPT: u32 = ferrite_core::rec::SCREENS_KEPT;
 const FONTS_KEPT: u32 = ferrite_core::rec::FONTS_KEPT;
 
 /// Phase 1's extents, in the order recordings fill them (ferrite_core::rec::EXTENTS: the store writes only there).
-pub static PHASE1: &[Range<u32>; 5] = &ferrite_core::rec::EXTENTS;
+pub static PHASE1: &[Range<u32>; 6] = &ferrite_core::rec::EXTENTS;
 
 /// The extents joined into one space, offsets from 0.
 #[derive(Clone, Copy)]
@@ -82,16 +82,25 @@ mod tests {
                 assert!(a.end <= b.start || b.end <= a.start, "{a:x?} {b:x?}");
             }
             for k in &ferrite_core::part::KINDS {
-                assert!(a.end <= k.slot.start || k.slot.end <= a.start, "{a:x?} overlaps part {}", k.file);
+                // R16: the English text pack and word list keep only their own sectors (mkbtf.sh checks the parts fit)
+                let end = if k.slot == ferrite_core::layout::TEXT_PACK {
+                    k.slot.start + ferrite_core::rec::TEXT_KEPT
+                } else if k.slot == ferrite_core::layout::DICTIONARY {
+                    k.slot.start + ferrite_core::rec::DICT_KEPT
+                } else {
+                    k.slot.end
+                };
+                assert!(a.end <= k.slot.start || end <= a.start, "{a:x?} overlaps part {}", k.file);
             }
         }
     }
 
     #[test]
     fn size_and_mapping() {
-        // R15: 88 + 192 + 192 + 96 + 60 KB (SSTV's five picture slots before the first; R9: the mailbox's last 4 KB
+        // R16: 88 + 192 + 192 + 96 + (28 + 60) + 60 KB (R15: SSTV's five picture slots before the first; the text
+        // pack's tail and the word list's, R16; R9: the mailbox's last 4 KB
         // is the last known position's)
-        assert_eq!(AREA.len(), 628 * 1024);
+        assert_eq!(AREA.len(), 716 * 1024);
         assert!(AREA.extents.iter().all(|e| e.end <= ferrite_core::rec::POS_SECTOR || e.start >= ferrite_core::rec::POS_SECTOR + SECTOR));
         assert_eq!(ferrite_core::rec::POS_SECTOR + SECTOR, MAILBOX.end);
         // the store's check takes the whole area and the position's sector, nothing beside them

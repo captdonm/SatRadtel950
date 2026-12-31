@@ -214,9 +214,16 @@ pub const SCREENS_KEPT: u32 = 0x1_0000;
 pub const FONTS_KEPT: u32 = 0x1_0000;
 /// R9: the last known position's sector, the mailbox's last 4 KB (out of the recorder's area).
 pub const POS_SECTOR: u32 = MAILBOX.end - 0x1000;
+/// R16: the English text pack's sectors (text-en.bin, about 33 KB): its region past them is the recorder's. The
+/// installers erase and write only a part's own sectors (ffw.py write_parts, update.html), and mkbtf.sh refuses a
+/// build whose part would reach past these.
+pub const TEXT_KEPT: u32 = 0x9000;
+/// R16: the English word list's sector (words-en.bin, about 3 KB); its region past it is the recorder's.
+pub const DICT_KEPT: u32 = 0x1000;
+const _: () = assert!(crate::layout::TEXT_PACK.end == MAILBOX.start, "one run, the text pack's tail and the mailbox");
 
 /// The recorder's extents, in the order recordings fill them (satrec's area).
-pub static EXTENTS: [Range<u32>; 5] = [
+pub static EXTENTS: [Range<u32>; 6] = [
     // R14: SSTV's picture slots are Ferrite's again; R15: five of them (the fifth past Ferrite's four, into the
     // language packs); the rest of the language packs (English only) is the recorder's: 88 KB
     crate::sstv::slot_addr(crate::sstv::SLOTS)..LANGUAGES.end,
@@ -226,8 +233,11 @@ pub static EXTENTS: [Range<u32>; 5] = [
     FONTS.start + FONTS_KEPT..FONTS.end,
     // what layout 3 left free: 96 KB
     FREE,
-    // held for the packet mailbox (never built), but its last sector (the position): 60 KB
-    MAILBOX.start..POS_SECTOR,
+    // R16: the text pack past English's 36 KB (28 KB) and on into the room held for the packet mailbox (never
+    // built), but its last sector (the position): 88 KB
+    crate::layout::TEXT_PACK.start + TEXT_KEPT..POS_SECTOR,
+    // R16: the word list past English's sector: 60 KB
+    crate::layout::DICTIONARY.start + DICT_KEPT..crate::layout::DICTIONARY.end,
 ];
 
 /// The store writes the recorder's pages and erases only here: inside one extent, or the position's sector.

@@ -188,6 +188,13 @@ impl Writer {
                 let i = adpcm::BLOCK_HEAD + self.fill as usize / 2;
                 self.buf[i] = if self.fill.is_multiple_of(2) { 0xF0 | code } else { (self.buf[i] & 0x0F) | (code << 4) };
             }
+            Codec::Adpcm3k4 => {
+                if self.fill == 0 {
+                    self.buf[..adpcm::BLOCK_HEAD].copy_from_slice(&self.adpcm.head());
+                }
+                let code = crate::adpcm3::encode(&mut self.adpcm, x);
+                crate::adpcm3::put(&mut self.buf[adpcm::BLOCK_HEAD..], self.fill as usize, code);
+            }
         }
         self.fill += 1;
         self.samples += 1;
@@ -253,7 +260,7 @@ pub fn delete_all(f: &mut impl Flash, area: &Area, ix: &Index) -> Result<(), Fla
 pub struct Reader {
     e: Entry,
     page: u32,
-    buf: [i16; adpcm::SAMPLES_PER_BLOCK],
+    buf: [i16; crate::adpcm3::SAMPLES_PER_BLOCK], // R16: the largest block (3 bits: 672)
     n: usize,
     i: usize,
     left: u32,
@@ -261,7 +268,7 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(e: &Entry) -> Reader {
-        Reader { e: *e, page: e.at + PAGE, buf: [0; adpcm::SAMPLES_PER_BLOCK], n: 0, i: 0, left: e.samples }
+        Reader { e: *e, page: e.at + PAGE, buf: [0; crate::adpcm3::SAMPLES_PER_BLOCK], n: 0, i: 0, left: e.samples }
     }
 
     pub fn entry(&self) -> &Entry {
@@ -286,6 +293,10 @@ impl Reader {
                     want
                 }
                 // a damaged block plays as silence, its length kept
+                Codec::Adpcm3k4 => crate::adpcm3::decode_block(&page, want, &mut self.buf).unwrap_or_else(|| {
+                    self.buf[..want].fill(0);
+                    want
+                }),
                 _ => adpcm::decode_block(&page, want, &mut self.buf).unwrap_or_else(|| {
                     self.buf[..want].fill(0);
                     want
@@ -334,9 +345,11 @@ mod tests {
         let mut f = SimFlash::new();
         let ix = scan(&mut f, &AREA).unwrap();
         assert_eq!((ix.n, ix.next, ix.used), (0, 0, 0));
-        // R14: the picture slots Ferrite's again; R15: five of them
-        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 4, "about 4.2 minutes of voice at 5 kHz");
-        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm4k) / 60, 5, "about 5.3 minutes at 4 kHz (R10)");
+        // R14: the picture slots Ferrite's again; R15: five of them; R16: the text pack's and word list's tails
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm5k) / 60, 4, "about 4.8 minutes of voice at 5 kHz");
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm4k) / 60, 5, "about 6 minutes at 4 kHz (R10)");
+        assert_eq!(ix.secs_left(&AREA, Codec::Adpcm3k4) / 60, 7, "about 8 minutes at 3 bits (R16): 477 s");
+        assert!(ix.secs_left(&AREA, Codec::Adpcm3k4) > 470);
     }
 
     #[test]

@@ -209,6 +209,11 @@ pub mod msg {
     /// W8CPT-SpaceOdyssey950 (R9): the edition and release, for its own pages (Console never asks): no payload;
     /// answers the edition's name and the release (`R9`), each a length and its bytes.
     pub const EDITION: u8 = 0x7E;
+    /// W8CPT-SpaceOdyssey950 (R16): deletes for its Recordings page: 0 and a recording's place (u32, its header's area
+    /// offset); 1: every recording (erased a sector a turn, about 16 s for all); 2 and a picture's slot; 3: every
+    /// picture. `busy` while a recording or a picture is under way (or all are being deleted), `bad argument` for
+    /// none there.
+    pub const SPACE_DELETE: u8 = 0x7D;
     /// Events this session wants pushed (LINK-46): a [`super::event`] mask (0 ends them), then optionally the UI's
     /// least gap in 100 ms units and flags ([`super::event::RENEW`]). Answer: the mask, the Live View dictionary's
     /// version, the next UI sequence number.

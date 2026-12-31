@@ -71,19 +71,19 @@
   </section>
   <section class="card" style="margin-top:16px" id="listCard" hidden>
     <h2>2 · Your recordings</h2>
-    <div class="dim">Reading takes about 15 seconds a minute of voice over the cable, longer over Bluetooth. Deleting is on the radio: Satellites › 0 Recorded › # (one) or * (all).</div>
+    <div class="dim">Reading takes about 15 seconds a minute of voice over the cable, longer over Bluetooth. Delete here, or on the radio: Satellites › 0 Recorded › # (one) or * (all).</div>
     <table><thead><tr><th>Satellite</th><th>When (your time)</th><th>Kind</th><th>Length</th><th></th></tr></thead><tbody id="rows"></tbody></table>
     <progress id="prog" value="0" max="1" hidden></progress>
     <audio id="player" controls hidden></audio>
-    <div class="row"><button class="ghost" id="reload">Read the list again</button></div>
+    <div class="row"><button class="ghost" id="reload">Read the list again</button><button class="ghost" id="recDelAll">Delete all recordings</button></div>
   </section>
   <section class="card" style="margin-top:16px" id="picCard" hidden>
     <h2>3 · SSTV pictures</h2>
-    <div class="dim">The radio keeps the last four pictures it received (R15). Each takes about 10 seconds over the cable, a few minutes over Bluetooth.</div>
+    <div class="dim">The radio keeps the last four pictures it received. Each takes about 10 seconds over the cable, a minute or two over Bluetooth. Delete here, or on the radio's SSTV screen: * then * (this one) or * then 0 (all).</div>
     <table><thead><tr><th>Mode</th><th>When (your time)</th><th>Frequency</th><th></th></tr></thead><tbody id="pics"></tbody></table>
     <progress id="picProg" value="0" max="1" hidden></progress>
     <canvas id="picView" width="320" height="256" style="display:none;max-width:100%;image-rendering:pixelated;border:1px solid #333;margin-top:8px"></canvas>
-    <div class="row"><button class="ghost" id="picReload">Read the pictures again</button></div>
+    <div class="row"><button class="ghost" id="picReload">Read the pictures again</button><button class="ghost" id="picDelAll">Delete all pictures</button></div>
   </section>
   <div class="foot"><a href="https://github.com/captdonm/SatRadtel950/issues" target="_blank" rel="noopener">Report a problem</a></div>
 </main>
@@ -132,7 +132,7 @@ async function list() {
         <td>${e.utc === R.NO_TIME ? '<span class="dim">no clock</span>' : esc(new Date(e.utc * 1000).toLocaleString())}</td>
         <td>${e.kind}${e.kind === "SSTV" && e.flags & 1 ? " (auto)" : ""}${e.finished ? "" : ' <span class="warnt">(cut short)</span>'}</td>
         <td>${mmss(e.ms)}</td>
-        <td><button data-play="${i}">▶ Play</button><button class="ghost" data-save="${i}">Save WAV</button></td></tr>`).join("")
+        <td><button data-play="${i}">▶ Play</button><button class="ghost" data-save="${i}">Save WAV</button><button class="ghost" data-del="${i}">Delete</button></td></tr>`).join("")
       : '<tr><td colspan="5" class="dim">No recordings on the radio.</td></tr>';
     say(`${st.items.length} recording${st.items.length === 1 ? "" : "s"} on the radio.`, "ok");
   } catch (e) {
@@ -160,9 +160,34 @@ async function wavOf(i) {
   return blob;
 }
 
+// R16: deletes, done by the radio (as its own keys do), each asked first
+async function del(what, kind, at, then) {
+  if (st.busy || !confirm(`Delete ${what} from the radio? This can't be undone.`)) return;
+  st.busy = true;
+  try {
+    await st.link.spaceDelete(kind, at);
+    say(`Deleted ${what}.`, "ok");
+  } catch (e) {
+    say(`Couldn't delete: ${e.message}`, "bad");
+  } finally {
+    st.busy = false;
+  }
+  await then();
+}
+$("recDelAll").addEventListener("click", () => del("every recording", 1, 0, async () => {
+  say("Deleting every recording (the radio takes up to about 20 seconds)…");
+  await new Promise((ok) => setTimeout(ok, 20000));
+  await list();
+}));
+$("picDelAll").addEventListener("click", () => del("every SSTV picture", 3, 0, async () => { await new Promise((ok) => setTimeout(ok, 1500)); await pics(); }));
+
 $("rows").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b || st.busy) return;
+  if (b.dataset.del !== undefined) {
+    const e = st.items[Number(b.dataset.del)];
+    return del(`the ${e.sat || "?"} recording`, 0, e.at, list);
+  }
   st.busy = true;
   try {
     const i = Number(b.dataset.play ?? b.dataset.save);
@@ -197,7 +222,7 @@ async function pics() {
         <td>${esc(p.mode)}${p.complete ? "" : ' <span class="warnt">(incomplete)</span>'}</td>
         <td>${p.utc ? esc(new Date(p.utc * 1000).toLocaleString()) : '<span class="dim">no clock</span>'}</td>
         <td>${p.freq ? (p.freq / 100000).toFixed(3) : ""}</td>
-        <td><button data-view="${i}">View</button><button class="ghost" data-png="${i}">Save PNG</button></td></tr>`).join("")
+        <td><button data-view="${i}">View</button><button class="ghost" data-png="${i}">Save PNG</button><button class="ghost" data-pdel="${i}">Delete</button></td></tr>`).join("")
       : '<tr><td colspan="4" class="dim">No SSTV pictures on the radio.</td></tr>';
   } catch (e) {
     say(`Reading the pictures failed: ${e.message}`, "bad");
@@ -229,6 +254,10 @@ async function picCanvas(i) {
 $("pics").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b || st.busy) return;
+  if (b.dataset.pdel !== undefined) {
+    const p = st.pics[Number(b.dataset.pdel)];
+    return del(`the ${p.mode} picture`, 2, p.slot, async () => { await new Promise((ok) => setTimeout(ok, 1500)); await pics(); });
+  }
   st.busy = true;
   try {
     const i = Number(b.dataset.view ?? b.dataset.png);

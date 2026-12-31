@@ -47,6 +47,7 @@ pub fn open(app: &mut App) -> Screen {
 
 impl Sstv {
     fn step_view(app: &mut App, st: &impl ChannelStore, d: i32) {
+        app.sstv.del = false; // R16: moving on disarms a delete
         let hs = headers(st);
         let mut v = [0u8; SLOTS as usize + 1];
         let n = views(&hs, &mut v);
@@ -68,7 +69,7 @@ impl Sstv {
         match header(st, v) {
             Some(h) => {
                 // SSTV-3.2: a picture just ended whose header isn't finished yet: the lines it ended with
-                let l = h.lines.or((app.sstv.ended.0 == v && v != 0).then_some(app.sstv.ended.1)).unwrap_or(0);
+                let l = h.lines.or((app.sstv.ended.0 == v && app.sstv.ended.1 != 0).then_some(app.sstv.ended.1)).unwrap_or(0);
                 (l, l)
             }
             None => (0, 0),
@@ -252,7 +253,26 @@ impl View for Sstv {
             }
             return;
         }
+        // R16: * then * deletes the picture shown, * then 0 every picture (any other key: neither)
+        let armed = core::mem::take(&mut app.sstv.del);
         match (e.key, e.press) {
+            (Key::Star, Short) if app.sstv.rx.is_some() => app.show_toast(b"Receiving", b"delete after it ends", false),
+            (Key::Star, Short) if !armed => {
+                app.sstv.del = true;
+                app.show_toast(b"Delete picture?", b"*: this, 0: all", false);
+            }
+            (Key::Star, Short) => {
+                let v = app.sstv.view;
+                if v == VIEW_CARD || header(st, v).is_none() {
+                    return app.show_toast(b"No picture here", b"", false);
+                }
+                app.sstv_delete(st, Some(v));
+                app.show_toast(b"Picture deleted", b"", false);
+            }
+            (Key::Digit(0), Short) if armed => {
+                app.sstv_delete(st, None);
+                app.show_toast(b"Pictures deleted", b"all of them", false);
+            }
             (Key::Up | Key::Down, Short | Repeat) if crate::UD_ONLY => Self::step_view(app, st, if e.key == Key::Up { -1 } else { 1 }), // SSTV-3
             (Key::Left, Short | Repeat) => Self::step_view(app, st, -1),
             (Key::Right, Short | Repeat) => Self::step_view(app, st, 1),

@@ -62,9 +62,11 @@ pub struct SstvState {
     /// SSTV-2.6: the slot whose squelch a picture holds open (its monitor latched for it), plus one; 0 none.
     pub held: u8,
     /// SSTV-3.2: the picture that just ended (its slot and lines), for the screen until its header says so: the
-    /// header's lines are written through the store's queue after its last rows. Slot 0 when none (slot 0 is a
-    /// picture to send, never received into).
+    /// header's lines are written through the store's queue after its last rows. (0, 0) when none (R16: none is
+    /// its lines, 0: slot 0 is a received one since R15).
     pub ended: (u8, u16),
+    /// R16: * pressed once on the screen: * again deletes the picture shown, 0 every picture.
+    pub del: bool,
     /// SAT-14.1, SAT-14.2: the decoder runs for a satellite's SSTV transponder (its pass page open), not the screen.
     pub sat: bool,
 }
@@ -232,6 +234,29 @@ impl App {
 
     /// The screen closed: the decoders back, the watch as it was. A picture still coming in ends there, marked
     /// incomplete (SSTV-2.4), so its slot doesn't read as receiving for ever.
+    /// R16: a received picture deleted (its slot erased), or every one (None); the screen shows the newest left, or
+    /// the test card. Not while one comes in (the caller says so).
+    pub fn sstv_delete(&mut self, st: &impl ChannelStore, slot: Option<u8>) {
+        let hs = headers(st);
+        for s in 0..SLOTS {
+            if slot.is_none_or(|k| k == s) && (hs[s as usize].is_some() || !Self::sstv_blank(st, s)) {
+                st.data().picture_erase(s);
+            }
+        }
+        // the slots as they will read once the erases are done: the newest left shown
+        let mut left = hs;
+        for s in 0..SLOTS {
+            if slot.is_none_or(|k| k == s) {
+                left[s as usize] = None;
+            }
+        }
+        let mut v = [0u8; SLOTS as usize + 1];
+        views(&left, &mut v);
+        self.sstv.view = v[0];
+        self.sstv.ended = (0, 0);
+        self.sstv.ver = self.sstv.ver.wrapping_add(1);
+    }
+
     pub fn sstv_close(&mut self, st: &impl ChannelStore) {
         if !self.sstv.open {
             return;

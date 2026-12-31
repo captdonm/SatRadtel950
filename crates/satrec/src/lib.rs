@@ -20,6 +20,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 pub mod adpcm;
+pub mod adpcm3;
 pub mod area;
 pub mod fir;
 pub mod flash;
@@ -47,6 +48,8 @@ pub enum Codec {
     Adpcm5k = 3,
     /// 4-bit IMA ADPCM at 4 kHz, 504 samples a page: voice from R10 (about 2 KB/s, about 12 minutes in all).
     Adpcm4k = 4,
+    /// 3-bit ADPCM at 4 kHz, 672 samples a page: voice from R16 (about 1.5 KB/s, a third longer than 4 bits).
+    Adpcm3k4 = 5,
 }
 
 impl Codec {
@@ -56,6 +59,7 @@ impl Codec {
             2 => Some(Codec::Adpcm8k),
             3 => Some(Codec::Adpcm5k),
             4 => Some(Codec::Adpcm4k),
+            5 => Some(Codec::Adpcm3k4),
             _ => None,
         }
     }
@@ -65,7 +69,7 @@ impl Codec {
         match self {
             Codec::Ulaw8k | Codec::Adpcm8k => 8000,
             Codec::Adpcm5k => 5000,
-            Codec::Adpcm4k => 4000,
+            Codec::Adpcm4k | Codec::Adpcm3k4 => 4000,
         }
     }
 
@@ -74,6 +78,7 @@ impl Codec {
         match self {
             Codec::Ulaw8k => PAGE,
             Codec::Adpcm8k | Codec::Adpcm5k | Codec::Adpcm4k => adpcm::SAMPLES_PER_BLOCK as u32,
+            Codec::Adpcm3k4 => adpcm3::SAMPLES_PER_BLOCK as u32,
         }
     }
 

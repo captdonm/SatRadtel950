@@ -48,6 +48,36 @@ macro_rules! stock_restore {
         ferrite_core::model::LINK_STOCK_RESTORE
     };
 }
+/// W8CPT-SpaceOdyssey950 (R16): [`ferrite_core::link::msg::SPACE_DELETE`]: the Recordings page deletes recordings and
+/// SSTV pictures as the radio's own keys do (the Recorded screen's # and *, the SSTV screen's * then * or 0).
+fn space_delete(app: &mut App, st: &impl ChannelStore, p: &[u8]) -> Status {
+    let busy_rec = app.rec_on() || app.rec_wiping();
+    match p {
+        [0, a @ ..] if a.len() == 4 => {
+            if busy_rec {
+                return Status::Busy;
+            }
+            let at = u32::from_le_bytes([a[0], a[1], a[2], a[3]]);
+            if app.rec_delete_at(at, st) { Status::Ok } else { Status::BadArg }
+        }
+        [1] if busy_rec => Status::Busy,
+        [1] => {
+            app.rec_delete_all();
+            Status::Ok
+        }
+        [2 | 3, ..] if app.sstv.rx.is_some() => Status::Busy,
+        [2, s] if *s < ferrite_core::sstv::SLOTS && crate::sstv::header(st, *s).is_some() => {
+            app.sstv_delete(st, Some(*s));
+            Status::Ok
+        }
+        [3] => {
+            app.sstv_delete(st, None);
+            Status::Ok
+        }
+        _ => Status::BadArg,
+    }
+}
+
 #[cfg(test)]
 macro_rules! stock_restore {
     () => {
@@ -697,6 +727,7 @@ impl Session {
                 Status::Ok
             }
             msg::EDITION => Status::BadArg,
+            msg::SPACE_DELETE => space_delete(app, st, p), // W8CPT-SpaceOdyssey950 (R16)
             msg::ACARS => acars(app, st, live, p, &mut o), // LINK-77
             msg::SCOPE => self.scope(app, live, now, p, &mut o), // LINK-84
             msg::BEACON if !p.is_empty() => Status::BadArg,

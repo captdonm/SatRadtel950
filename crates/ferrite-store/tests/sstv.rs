@@ -449,3 +449,55 @@ fn old_received_picture_in_slot_1() {
     let n = ferrite_app::sstv::views(&headers(&st), &mut v);
     assert_eq!(&v[..n], &[2, 1, VIEW_CARD]);
 }
+
+/// W8CPT-SpaceOdyssey950 (R16): on the SSTV screen, * then * deletes the picture shown (the newest left shown), *
+/// then 0 every picture (the test card shown); any other key between disarms; not while a picture comes in.
+#[test]
+fn star_deletes_pictures() {
+    use ferrite_core::keys::Key;
+    let st = mount();
+    let mut a = app();
+    let mut t = 1000;
+    let mut press = |a: &mut App, k: Key| {
+        a.key_down(k, t, &st);
+        a.key_up(k, t + 50, &st);
+        t += 200;
+    };
+    for k in [Key::Menu, Key::Digit(0), Key::Digit(3), Key::Digit(7)] {
+        press(&mut a, k);
+    }
+    a.sstv_prepare(&st);
+    let c = decoded(8);
+    for _ in 0..3 {
+        for (ev, px) in c.0.iter().zip(&c.1) {
+            a.sstv_event(held(*ev, px), &st);
+        }
+    }
+    let seqs = || -> Vec<_> { headers(&st).iter().map(|h| h.map(|h| h.seq)).collect() };
+    assert_eq!(seqs(), vec![Some(1), Some(2), Some(3), None, None]);
+    assert_eq!(a.sstv.view, 2, "the newest shown");
+    press(&mut a, Key::Star);
+    assert!(a.sstv.del, "armed");
+    press(&mut a, Key::Right); // another key: disarmed (and the view moves on)
+    assert!(!a.sstv.del);
+    while a.sstv.view != 2 {
+        press(&mut a, Key::Right);
+    }
+    press(&mut a, Key::Star);
+    press(&mut a, Key::Star);
+    assert_eq!(seqs(), vec![Some(1), Some(2), None, None, None], "the one shown deleted");
+    assert_eq!(a.sstv.view, 1, "the newest left shown");
+    // a new picture goes in an empty slot, the others kept
+    for (ev, px) in c.0.iter().zip(&c.1) {
+        a.sstv_event(held(*ev, px), &st);
+    }
+    assert_eq!(seqs(), vec![Some(1), Some(2), Some(3), None, None]);
+    press(&mut a, Key::Star);
+    press(&mut a, Key::Digit(0));
+    assert_eq!(seqs(), vec![None; 5], "all deleted");
+    assert_eq!(a.sstv.view, VIEW_CARD, "the test card shown");
+    // * then * on the test card deletes nothing
+    press(&mut a, Key::Star);
+    press(&mut a, Key::Star);
+    assert_eq!(seqs(), vec![None; 5]);
+}

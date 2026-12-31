@@ -107,6 +107,16 @@ if [ "$elf" = ferrite ]; then
     else
         cargo run -q -p ferrite-sim --bin ferrite-mkparts -- --build "$bid" "target/parts/$name" > /dev/null
     fi
+    # W8CPT-SpaceOdyssey950 (R16): the recorder keeps its voice past these parts' sectors (ferrite-core rec.rs
+    # TEXT_KEPT, DICT_KEPT): a part grown into that room would write over recordings, so no build
+    for part_max in "text-en.bin 36864" "words-en.bin 4096"; do
+        set -- $part_max
+        sz=$(wc -c < "target/parts/$name/$1")
+        if [ "$sz" -gt "$2" ]; then
+            echo "STOP: $1 is $sz bytes, past the $2 the recorder leaves it (rec.rs TEXT_KEPT/DICT_KEPT): not built" >&2
+            exit 1
+        fi
+    done
     ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
     kind=${name#ferrite}; kind=${kind#-xl}; kind=${kind#-}
     if [ -n "${xl:-}" ]; then

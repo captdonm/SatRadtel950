@@ -10,10 +10,11 @@ export const EXTENTS = [
   [0x250000, 0x280000], // the custom screens' part past its first 64 KB
   [0x290000, 0x2c0000], // the fonts' part past its first 64 KB
   [0x0c8000, 0x0e0000], // free
-  [0x0a0000, 0x0af000], // the packet mailbox's (planned) room, but its last sector (R9: the last known position)
+  [0x099000, 0x0af000], // R16: the text pack past English, then the packet mailbox's (planned) room, but its last sector (R9: the last known position)
+  [0x0b1000, 0x0c0000], // R16: the word list past English
 ];
 export const AREA_LEN = EXTENTS.reduce((n, [a, b]) => n + b - a, 0);
-export const CODECS = { 1: { name: "u-law 8 kHz", rate: 8000, perPage: PAGE }, 2: { name: "ADPCM 8 kHz", rate: 8000, perPage: 504 }, 3: { name: "ADPCM 5 kHz", rate: 5000, perPage: 504 }, 4: { name: "ADPCM 4 kHz", rate: 4000, perPage: 504 } };
+export const CODECS = { 1: { name: "u-law 8 kHz", rate: 8000, perPage: PAGE }, 2: { name: "ADPCM 8 kHz", rate: 8000, perPage: 504 }, 3: { name: "ADPCM 5 kHz", rate: 5000, perPage: 504 }, 4: { name: "ADPCM 4 kHz", rate: 4000, perPage: 504 }, 5: { name: "ADPCM 3-bit 4 kHz", rate: 4000, perPage: 672 } };
 
 // An area offset to the flash address (satrec Area::addr).
 export function addr(at) {
@@ -106,6 +107,31 @@ export function decodeAdpcmPage(page, n, out, o) {
   }
 }
 
+// R16: 3-bit ADPCM (satrec adpcm3.rs): the same head and steps, codes 3 bits each, low bits first across bytes
+const INDEX3 = [-1, -1, 1, 2];
+export function decodeAdpcm3Page(page, n, out, o) {
+  if (!adpcmHeadOk(page)) { out.fill(0, o, o + n); return; }
+  let pred = (page[0] | (page[1] << 8)) << 16 >> 16, index = page[2];
+  for (let i = 0; i < n; i++) {
+    let code = 0;
+    for (let b = 0; b < 3; b++) { const bit = i * 3 + b; code |= ((page[4 + (bit >> 3)] >> (bit & 7)) & 1) << b; }
+    const step = STEP[index];
+    let delta = step >> 2;
+    if (code & 2) delta += step;
+    if (code & 1) delta += step >> 1;
+    pred = clamp(code & 4 ? pred - delta : pred + delta, -32768, 32767);
+    index = clamp(index + INDEX3[code & 3], 0, 88);
+    out[o + i] = pred;
+  }
+}
+// The bytes of a page `want` samples need, and the page decoded, by coding.
+const pageBytes = (codec, want) => codec === 1 ? want : codec === 5 ? 4 + Math.ceil(want * 3 / 8) : 4 + Math.ceil(want / 2);
+function decodePage(codec, page, want, out, o) {
+  if (codec === 1) for (let i = 0; i < want; i++) out[o + i] = ulawDecode(page[i]);
+  else if (codec === 5) decodeAdpcm3Page(page, want, out, o);
+  else decodeAdpcmPage(page, want, out, o);
+}
+
 export function ulawDecode(u) {
   u = ~u & 0xff;
   const t = ((((u & 15) << 3) + 0x84) << ((u >> 4) & 7));
@@ -121,7 +147,7 @@ export async function samples(read, e, progress = () => {}) {
     const spans = [];
     for (let left = e.samples, p = e.at + PAGE; left > 0; left -= c.perPage, p += PAGE) {
       const want = Math.min(left, c.perPage);
-      spans.push([addr(p), e.codec === 1 ? want : 4 + Math.ceil(want / 2)]);
+      spans.push([addr(p), pageBytes(e.codec, want)]);
     }
     const pages = await read.many(spans, (d, n) => progress(Math.round(d / n * spans.length), spans.length));
     let o = 0, left = e.samples;
@@ -129,8 +155,7 @@ export async function samples(read, e, progress = () => {}) {
       const want = Math.min(left, c.perPage);
       const page = new Uint8Array(PAGE);
       page.set(b);
-      if (e.codec === 1) for (let i = 0; i < want; i++) out[o + i] = ulawDecode(page[i]);
-      else decodeAdpcmPage(page, want, out, o);
+      decodePage(e.codec, page, want, out, o);
       o += want; left -= want;
     }
     return out;
@@ -140,10 +165,9 @@ export async function samples(read, e, progress = () => {}) {
     const want = Math.min(left, c.perPage);
     const page = new Uint8Array(PAGE);
     // a page in reads of 232 bytes at most (the link's DATA_READ)
-    const bytes = e.codec === 1 ? want : 4 + Math.ceil(want / 2);
+    const bytes = pageBytes(e.codec, want);
     for (let off = 0; off < bytes; off += 232) page.set(await read(addr(p) + off, Math.min(232, bytes - off)), off);
-    if (e.codec === 1) for (let i = 0; i < want; i++) out[o + i] = ulawDecode(page[i]);
-    else decodeAdpcmPage(page, want, out, o);
+    decodePage(e.codec, page, want, out, o);
     o += want; left -= want; p += PAGE;
     progress(++k, e.pages);
   }

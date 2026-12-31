@@ -93,6 +93,16 @@ export class Link {
     return { utc: (r[0] | (r[1] << 8) | (r[2] << 16) | (r[3] << 24)) >>> 0, source: r[4] };
   }
 
+  // W8CPT-SpaceOdyssey950 (R16): a delete on the radio (SPACE_DELETE 0x7D): kind 0 a recording (at: its area offset),
+  // 1 every recording, 2 a picture (at: its slot), 3 every picture. Throws with the reason when the radio says no.
+  async spaceDelete(kind, at = 0) {
+    const p = kind === 0 ? Uint8Array.of(0, at & 255, (at >> 8) & 255, (at >> 16) & 255, (at >>> 24) & 255) : kind === 2 ? Uint8Array.of(2, at) : Uint8Array.of(kind);
+    const a = await this.ask(0x7d, p);
+    if (a.status === 0) return;
+    throw new Error(a.status === 7 ? "the radio is busy (recording, receiving a picture, or still deleting): try again in a moment"
+      : a.status === 3 ? "not there any more (read the list again)" : a.status === 2 ? "this radio's firmware has no delete (R16 or newer needed)" : `the radio answered ${a.status}`);
+  }
+
   // W8CPT-SpaceOdyssey950 (R9): the edition and release ({edition, release}), or null on a radio without them
   // (official Ferrite, or our R8 and before).
   async edition() {

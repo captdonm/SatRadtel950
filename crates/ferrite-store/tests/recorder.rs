@@ -73,8 +73,11 @@ fn a_pass_is_recorded_listed_and_deleted() {
     assert_eq!(&it[1].unwrap().sat[..3], b"ISS");
     assert_eq!(it[1].unwrap().ms, 2000);
 
-    // # on the first: the other stays, also after a rescan
-    b.rec_delete(0, &st);
+    // # on the first (R16: as the Recordings page asks, by its header's place: the area's start): the other stays,
+    // also after a rescan
+    assert!(!b.rec_delete_at(4096 * 3 + 256, &st), "no recording there");
+    assert!(b.rec_delete_at(0, &st));
+    assert!(!b.rec_delete_at(0, &st), "gone already");
     b.rec_tick(&st);
     assert_eq!(b.rec_items(&mut it), 1);
     assert_eq!(&it[0].unwrap().sat[..3], b"ISS");

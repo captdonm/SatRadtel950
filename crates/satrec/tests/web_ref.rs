@@ -36,6 +36,8 @@ fn web_reference() {
     let ix = store::scan(&mut f, &AREA).unwrap();
     let gone = *ix.entries[1].as_ref().unwrap();
     store::delete(&mut f, &AREA, &gone).unwrap();
+    // R16: voice at 3 bits, over a page boundary and part of a page
+    rec(&mut f, Meta { codec: Codec::Adpcm3k4, kind: Kind::Voice, vis: 0, flags: 0, sat: name("SONATE-2"), utc: 1_798_590_000 }, 1_500, true);
     rec(&mut f, Meta { codec: Codec::Adpcm4k, kind: Kind::Voice, vis: 0, flags: 0, sat: name("PO-101"), utc: 1_798_580_000 }, 2_600, false);
     let ix = store::scan(&mut f, &AREA).unwrap();
     let mut items = Vec::new();
@@ -57,7 +59,7 @@ fn web_reference() {
             s.join(",")
         ));
     }
-    assert_eq!(items.len(), 5);
+    assert_eq!(items.len(), 6);
     std::fs::write(format!("{dir}/rec_image.bin"), &f.mem[..0x30_0000]).unwrap();
     std::fs::write(format!("{dir}/rec_ref.json"), format!("[{}]", items.join(","))).unwrap();
     let _ = f.read(0, &mut [0u8; 4]);
