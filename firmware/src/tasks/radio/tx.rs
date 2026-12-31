@@ -563,6 +563,10 @@ impl Radio {
         }
         let heard = dtmf.is_none() || self.tx.sidetone; // DTMF-8's setting; the burst is always heard
         let (sending, mic_ok) = radio_chip::keyed_tone(self.chip(n), hz, dtmf, heard);
+        // R20: DTMF goes out flat (no pre-emphasis), so an AllStar node or a repeater controller decodes it; the
+        // voice's own setting (0 8 8 7) is back with the microphone
+        let voice_off = self.tx_af_off;
+        radio_chip::tx_pre_emphasis(self.chip(n), sending && dtmf.is_some(), voice_off);
         if !mic_ok {
             log(b"tx mic read-back failed, chip ", n as u32);
         }

@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R20",
+   "version": "0.9.19",
+   "build": "fb20c7e+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R20.ffw",
+   "notes": "DTMF now works on AllStar nodes and repeater controllers (sent without pre-emphasis) | Kerchunk: tone-channel audio mutes on the first reading without the tone"
+  },
+  {
    "release": "R19",
    "version": "0.9.19",
    "build": "990f474+",

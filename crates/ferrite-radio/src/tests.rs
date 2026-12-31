@@ -1869,3 +1869,22 @@ fn hf_mode_change_tunes_chip_1_again() {
     assert!(!again(Some((false, 2)), 2), "the same mode");
     assert!(!again(None, 2) && !again(Some((true, 2)), 0), "nothing on chip 1 before");
 }
+
+/// R20: DTMF goes out without the pre-emphasis (each pair's high tone was lifted past an AllStar decoder's twist),
+/// and the microphone gets the voice's own setting back: on, or off where 0 8 8 7 turned it off. REG_2B's other
+/// bits are kept.
+#[test]
+fn dtmf_goes_out_flat_and_the_voice_gets_its_pre_emphasis_back() {
+    let mut b = bk();
+    b.write(reg::AF_FILTERS, 0b100);
+    chip::tx_pre_emphasis(&mut b, true, 0);
+    chip::tx_pre_emphasis(&mut b, false, 0);
+    let bus = b.release();
+    assert_eq!(bus.first(reg::AF_FILTERS).map(|i| bus.writes[i].1), Some(0b100));
+    let w: Vec<u16> = bus.writes.iter().filter(|(r, _)| *r == reg::AF_FILTERS).map(|(_, v)| *v).collect();
+    assert_eq!(w, [0b100, 0b100 | chip::TX_PRE_OFF, 0b100], "off for the digit, back on for the voice");
+    let mut b = bk();
+    b.write(reg::AF_FILTERS, 0);
+    chip::tx_pre_emphasis(&mut b, false, chip::TX_PRE_OFF);
+    assert_eq!(b.release().last(reg::AF_FILTERS), Some(chip::TX_PRE_OFF), "0 8 8 7 Off stays off for the voice");
+}

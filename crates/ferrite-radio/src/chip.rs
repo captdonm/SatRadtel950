@@ -681,6 +681,19 @@ pub fn keyed_tone<B: Bus>(bk: &mut Bk4829<B>, hz: Option<u16>, dtmf: Option<char
     (false, bk.read(0x30) == REG30_TX_MIC)
 }
 
+/// W8CPT-SpaceOdyssey950 (R20): the transmit pre-emphasis off (`off`) or as the voice has it (`voice_off`'s
+/// [`TX_PRE_OFF`]), REG_2B's other bits kept. DTMF went out through the pre-emphasis, which lifted each pair's high
+/// tone over its low one (measured on air: 3 to 16 dB), past the twist an AllStar node's decoder takes; the digits
+/// were heard but not decoded.
+#[cfg(feature = "tx")]
+pub fn tx_pre_emphasis<B: Bus>(bk: &mut Bk4829<B>, off: bool, voice_off: u16) {
+    let r = bk.read(bk4829::reg::AF_FILTERS);
+    let want = if off { r | TX_PRE_OFF } else { (r & !TX_PRE_OFF) | (voice_off & TX_PRE_OFF) };
+    if want != r {
+        bk.write(bk4829::reg::AF_FILTERS, want);
+    }
+}
+
 /// TX-30.6 (decision 582): the keyed chip's microphone off while the timeout's warning beep plays on the speaker:
 /// the generator silent, no sidetone, and REG_30 straight to tone transmit ([`Bk4829::tx_source`], TX-46: never
 /// through stock's 0x0200-or-0 step with the PA biased, ferrite#354). The far end hears a quiet carrier meanwhile.

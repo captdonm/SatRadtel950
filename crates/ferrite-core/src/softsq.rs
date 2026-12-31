@@ -129,33 +129,21 @@ impl ToneHold {
 /// every PL repeater, also right after your own unkey). [`ToneHold`] and [`ChipSq`] keep receive itself open
 /// through a short loss (SQL-18.7, SQL-18.8: a scan, the watch and the meters don't flicker), but they held the
 /// audio too, 100 ms and more past the end, and that tail went to the speaker. Here only the audio: the chip's
-/// squelch bit reading closed mutes at once; the tone lost mutes after [`QUICK_TONE_LOST_MS`] (a single dropped
-/// reading on a weak signal doesn't chop the audio).
+/// squelch bit reading closed mutes at once, and so does the first reading without the tone (R20: R19 waited
+/// 20 ms for a second one, and a small kerchunk was still heard; the chip's tone detector is already slow to
+/// notice the tone stopping).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct QuickMute {
-    n: u8,
-    ms: u16,
-}
-
-/// R19: how long, and at least [`MIN_READS`] readings, a receive tone must be lost before the audio mutes.
-pub const QUICK_TONE_LOST_MS: u16 = 20;
+pub struct QuickMute;
 
 impl QuickMute {
-    pub const DEFAULT: QuickMute = QuickMute { n: 0, ms: 0 };
+    pub const DEFAULT: QuickMute = QuickMute;
 
     /// Whether this reading mutes the audio. `toned`: the slot has a receive tone (CTCSS or DCS; a slot without one
     /// keeps the squelch as it was). `chip_open`: the chip's squelch bit as read; `tone_heard`: its tone detector.
     pub fn step(&mut self, toned: bool, chip_open: bool, tone_heard: bool, dt_ms: u16) -> bool {
-        if !toned || chip_open && tone_heard {
-            *self = QuickMute::DEFAULT;
-            return false;
-        }
-        if !chip_open {
-            return true; // the carrier gone: its tail is all noise
-        }
-        self.n = self.n.saturating_add(1);
-        self.ms = self.ms.saturating_add(dt_ms);
-        self.n >= MIN_READS && self.ms >= QUICK_TONE_LOST_MS
+        let _ = (self, dt_ms);
+        // the carrier gone (its tail is all noise), or the tone gone on this reading (R20)
+        toned && !(chip_open && tone_heard)
     }
 }
 
@@ -482,21 +470,16 @@ mod tests {
         assert!(!t.step(false, true, 50), "two at 50 ms");
     }
 
-    /// R19: the kerchunk: a tone channel's audio mutes the moment the carrier goes, and 20 ms after the tone goes;
-    /// one lost reading on a weak signal is not muted; a channel with no tone is left to the squelch.
+    /// R19, R20: the kerchunk: a tone channel's audio mutes the moment the carrier goes, and on the first reading
+    /// without the tone; a channel with no tone is left to the squelch.
     #[test]
     fn quick_mute_ends_the_tail() {
         let mut q = QuickMute::DEFAULT;
         assert!(!q.step(true, true, true, 10), "tone heard: audio");
         assert!(q.step(true, false, false, 10), "carrier gone: muted at once");
         assert!(!q.step(true, true, true, 10), "back: audio");
-        assert!(!q.step(true, true, false, 10), "one reading without the tone: still audio");
-        assert!(!q.step(true, true, true, 10), "a flicker, not muted");
-        assert!(!q.step(true, true, false, 10));
-        assert!(q.step(true, true, false, 10), "the tone gone for 20 ms: muted, before the carrier drops");
-        let mut slow = QuickMute::DEFAULT;
-        assert!(!slow.step(true, true, false, 50), "one 50 ms reading is not enough");
-        assert!(slow.step(true, true, false, 50), "two are");
+        assert!(q.step(true, true, false, 10), "the tone gone: muted on the first reading, before the carrier drops");
+        assert!(!q.step(true, true, true, 10), "the tone back: audio");
         let mut plain = QuickMute::DEFAULT;
         assert!(!plain.step(false, false, false, 10), "no receive tone: the squelch as it was");
     }
