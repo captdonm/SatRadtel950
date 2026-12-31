@@ -140,10 +140,12 @@ impl QuickMute {
 
     /// Whether this reading mutes the audio. `toned`: the slot has a receive tone (CTCSS or DCS; a slot without one
     /// keeps the squelch as it was). `chip_open`: the chip's squelch bit as read; `tone_heard`: its tone detector.
-    pub fn step(&mut self, toned: bool, chip_open: bool, tone_heard: bool, dt_ms: u16) -> bool {
+    /// `fell` (R21): this reading's own noise at the chip's noise ceiling or its RSSI under the close threshold,
+    /// the carrier gone a few tens of ms before the chip's squelch bit says so (its close delay).
+    pub fn step(&mut self, toned: bool, chip_open: bool, tone_heard: bool, fell: bool, dt_ms: u16) -> bool {
         let _ = (self, dt_ms);
         // the carrier gone (its tail is all noise), or the tone gone on this reading (R20)
-        toned && !(chip_open && tone_heard)
+        toned && (fell || !(chip_open && tone_heard))
     }
 }
 
@@ -183,6 +185,12 @@ impl Limits {
             ceiling: (regs.1 >> 8 & 0x7F) as u8,
         }
     }
+}
+
+/// R21: a reading that says the carrier has gone, ahead of the chip's own squelch bit: the noise at the chip's noise
+/// ceiling (where its squelch shuts), or the RSSI under its close threshold.
+pub fn fell(lim: &Limits, rssi_raw: u16, noise: u8) -> bool {
+    noise >= lim.ceiling || rssi_raw < lim.rssi_close
 }
 
 /// One chip's squelch: open or closed, and the readings counted toward a change.
@@ -475,13 +483,18 @@ mod tests {
     #[test]
     fn quick_mute_ends_the_tail() {
         let mut q = QuickMute::DEFAULT;
-        assert!(!q.step(true, true, true, 10), "tone heard: audio");
-        assert!(q.step(true, false, false, 10), "carrier gone: muted at once");
-        assert!(!q.step(true, true, true, 10), "back: audio");
-        assert!(q.step(true, true, false, 10), "the tone gone: muted on the first reading, before the carrier drops");
-        assert!(!q.step(true, true, true, 10), "the tone back: audio");
+        assert!(!q.step(true, true, true, false, 10), "tone heard: audio");
+        assert!(q.step(true, false, false, false, 10), "carrier gone: muted at once");
+        assert!(!q.step(true, true, true, false, 10), "back: audio");
+        assert!(q.step(true, true, false, false, 10), "the tone gone: muted on the first reading, before the carrier drops");
+        assert!(!q.step(true, true, true, false, 10), "the tone back: audio");
+        assert!(q.step(true, true, true, true, 10), "R21: the noise jumped, the bit and the tone not caught up yet: muted");
+        let lim = Limits { rssi_open: 100, rssi_close: 90, noise_open: 20, ceiling: 40 };
+        assert!(!fell(&lim, 120, 10), "a signal");
+        assert!(fell(&lim, 120, 45), "the noise at the ceiling");
+        assert!(fell(&lim, 80, 10), "the RSSI under the close threshold");
         let mut plain = QuickMute::DEFAULT;
-        assert!(!plain.step(false, false, false, 10), "no receive tone: the squelch as it was");
+        assert!(!plain.step(false, false, false, true, 10), "no receive tone: the squelch as it was");
     }
 
 }

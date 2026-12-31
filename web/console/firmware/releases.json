@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R21",
+   "version": "0.9.19",
+   "build": "4c0b610+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R21.ffw",
+   "notes": "Kerchunk: on tone channels the speaker mutes on the noise jump when a carrier drops, ahead of the chip's own squelch"
+  },
+  {
    "release": "R20",
    "version": "0.9.19",
    "build": "fb20c7e+",

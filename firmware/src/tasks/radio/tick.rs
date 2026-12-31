@@ -282,7 +282,10 @@ impl Radio {
             let soft = (!ferrite_core::softsq::chip_decides() && !self.slots[s as usize].am && !aprs).then_some(()).and(self.sq_regs[n as usize]);
             let bk = self.chip(n);
             let (raw, st) = (bk.rssi(), bk.status());
-            let noise = if soft.is_some() { bk.noise() } else { 0 };
+            // R21: a tone channel's noise is read every tick too, for its quick mute
+            let toned_slot = self.slots[s as usize].rx_tone != 0 && !aprs;
+            let bk = self.chip(n);
+            let noise = if soft.is_some() || toned_slot { bk.noise() } else { 0 };
             let rssi = raw as i16 / 2 - 160;
             if self.sq_key[n as usize] != self.tuned[n as usize] {
                 // retuned: a fresh squelch, closed
@@ -387,7 +390,8 @@ impl Radio {
             // R19: the tone channel's audio muted the moment its signal ends (the kerchunk), the holds above
             // keeping receive itself; a monitor (SIDE1) or the APRS slot's decoder is left as it was
             let rx_tone = self.slots[s as usize].rx_tone;
-            let quiet = self.quick[n as usize].step(rx_tone != 0 && !aprs, st.squelch_open, radio_chip::tone_heard(rx_tone, &st), dt);
+            let fell = self.sq_regs[n as usize].is_some_and(|r| ferrite_core::softsq::fell(&ferrite_core::softsq::Limits::from_regs(r), raw, noise));
+            let quiet = self.quick[n as usize].step(rx_tone != 0 && !aprs, st.squelch_open, radio_chip::tone_heard(rx_tone, &st), fell, dt);
             self.quiet[n as usize] = quiet && self.monitor & 1 << s == 0;
             quick_rx |= rx_tone != 0 && !aprs && toned[n as usize];
             let sl = &mut self.live.slots[s as usize];
