@@ -74,11 +74,13 @@ pub struct SatUi {
     pub sq_hand: u32,
     /// R15: the pass page has opened this picture by itself (BACK or # from it stays on the pass page until the next).
     pub pic_shown: bool,
+    /// R17: the pass (satellite, rise) whose page last set half duplex and High (each pass starts so).
+    pub tx_set_for: (u8, u32),
 }
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0, pic_shown: false }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0, pic_shown: false, tx_set_for: (u8::MAX, 0) }
     }
 }
 
@@ -530,6 +532,22 @@ impl App {
     /// W8CPT-SpaceOdyssey950 (R12): the downlink's squelch by itself: closed (the downlink's level 5) until the pass is
     /// up, open from its rise to its set, closed again on the pass list. SIDE1 on the pass page takes it by hand for
     /// that pass (SAT-25's latch); another pass, or the list, gives it back.
+    /// R17: every pass starts at half duplex and High power, whatever was set before (W8CPT's choice); * and hold 2
+    /// still change them for the pass.
+    pub(crate) fn sat_tx_defaults(&mut self, on_pass: bool) {
+        let Some(p) = self.sat.cur.filter(|_| on_pass) else { return };
+        if self.sat.tx_set_for == (p.sat, p.aos) {
+            return;
+        }
+        self.sat.tx_set_for = (p.sat, p.aos);
+        let pr = self.sat_data().prefs(p.sat);
+        if !pr.hd || pr.power != 2 {
+            if let Some(d) = self.sat_data_mut() {
+                d.set_prefs(p.sat, ferrite_core::sat::data::Prefs { hd: true, power: 2, ..pr });
+            }
+        }
+    }
+
     pub(crate) fn sat_squelch_auto(&mut self, on_pass: bool) {
         let a = self.active;
         let cur = self.sat.cur.filter(|_| on_pass);

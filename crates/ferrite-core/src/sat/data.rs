@@ -36,9 +36,11 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    /// The starting choices from the satellite's flags (Console's, SAT-11).
+    /// The starting choices from the satellite's flags (Console's, SAT-11). W8CPT-SpaceOdyssey950 (R17): every
+    /// satellite starts at half duplex and High power (W8CPT's choice: * and the options page still change them, kept
+    /// per satellite as before).
     pub fn of(s: &Sat) -> Prefs {
-        Prefs { trim: 0, hd: s.flags & Sat::HD != 0, uhf_only: s.flags & Sat::UHF_ONLY != 0, tp: 0, power: 0 }
+        Prefs { trim: 0, hd: true, uhf_only: s.flags & Sat::UHF_ONLY != 0, tp: 0, power: 2 }
     }
 }
 
@@ -374,8 +376,8 @@ mod tests {
         assert_eq!(d.passes(), 0);
         d.tick(Some(a.los() + 1), Some(here), false, 10);
         assert!(d.alarm().is_none(), "gone when the pass ends");
-        // prefs start from the flags and are kept
-        assert!(!d.prefs(0).hd);
+        // prefs start from the flags (R17: half duplex and High for every satellite) and are kept
+        assert!(d.prefs(0).hd && d.prefs(0).power == 2);
         d.set_prefs(0, Prefs { trim: 20, hd: true, ..Default::default() });
         assert_eq!(d.prefs(0).trim, 20);
     }

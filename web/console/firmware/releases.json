@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R17",
+   "version": "0.9.19",
+   "build": "c38e7b1+",
+   "kind": "tx",
+   "date": "2026-12-30",
+   "file": "SpaceOdyssey950-R17.ffw",
+   "notes": "Every satellite pass starts at half duplex and High power | * and hold 2 still change them for that pass"
+  },
+  {
    "release": "R16",
    "version": "0.9.19",
    "build": "fc3b333+",

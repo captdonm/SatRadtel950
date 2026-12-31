@@ -515,6 +515,7 @@ impl View for SatScr {
                 }
             }
         }
+        app.sat_tx_defaults(self.on_pass()); // W8CPT-SpaceOdyssey950 (R17)
         app.sat_squelch_auto(self.on_pass()); // W8CPT-SpaceOdyssey950 (R12)
         // R15: an SSTV picture starting on the pass page opens its picture page by itself (as # does), once a picture
         if receiving(app).is_none() {

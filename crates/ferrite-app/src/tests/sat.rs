@@ -44,6 +44,9 @@ fn working_so50_overhead() {
     t.wait(3000); // predicted
     t.app.sat.cur = Some(p);
     t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    // W8CPT-SpaceOdyssey950 (R17): a pass starts at half duplex and High; this test is Ferrite's, from its defaults
+    t.app.sat.tx_set_for = (p.sat, p.aos);
+    t.app.sat_data_mut().unwrap().set_prefs(1, ferrite_core::sat::data::Prefs::default());
     t.wait(1100);
     let c = sat_cmds(&mut t);
     let down = c.iter().rev().find_map(|c| if let RadioCmd::SatRx(f) = c { Some(*f) } else { None }).expect("the downlink tuned");
@@ -116,6 +119,9 @@ fn options_page() {
     t.wait(3000);
     t.app.sat.cur = Some(p);
     t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    // W8CPT-SpaceOdyssey950 (R17): a pass starts at half duplex and High; this test is Ferrite's, from its defaults
+    t.app.sat.tx_set_for = (p.sat, p.aos);
+    t.app.sat_data_mut().unwrap().set_prefs(1, ferrite_core::sat::data::Prefs::default());
     t.wait(1100);
     t.tap(Key::Right);
     let _ = t.cmds();
@@ -504,6 +510,9 @@ fn hold_2_cycles_the_uplink_power() {
     t.wait(3000);
     t.app.sat.cur = Some(p);
     t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    // W8CPT-SpaceOdyssey950 (R17): a pass starts at half duplex and High; this test is Ferrite's, from its defaults
+    t.app.sat.tx_set_for = (p.sat, p.aos);
+    t.app.sat_data_mut().unwrap().set_prefs(1, ferrite_core::sat::data::Prefs::default());
     t.wait(1100);
     let _ = t.cmds();
     assert_eq!(t.app.sat_data().prefs(1).power, 0, "Low to start");
@@ -1277,4 +1286,28 @@ fn a_pass_gone_and_back_leaves_nothing_behind() {
         }
         assert_eq!(first_stale_row(&mut t, &mut fb), None, "pointing {pointing}, the pass over");
     }
+}
+
+/// W8CPT-SpaceOdyssey950 (R17): every pass starts at half duplex and High power, whatever the satellite was set to
+/// before (the first key-up tells the radio so); a change during the pass holds for it.
+#[test]
+fn every_pass_starts_half_duplex_and_high() {
+    let p = a_pass(1);
+    let mut t = sat_app(p.aos + 120);
+    t.open(crate::screens::nav::Dest::Satellites);
+    t.wait(3000);
+    t.app.sat_data_mut().unwrap().set_prefs(1, ferrite_core::sat::data::Prefs { trim: 30, ..Default::default() });
+    t.app.sat.cur = Some(p);
+    t.app.screen = Screen::Sat(SatScr::pass_of(&p));
+    t.wait(1100);
+    let pr = t.app.sat_data().prefs(1);
+    assert!(pr.hd && pr.power == 2 && pr.trim == 30, "half duplex, High, the trim kept: {pr:?}");
+    let s = store();
+    t.app.key_down(Key::Ptt(ferrite_core::keys::PTT_A), t.t, &s);
+    assert!(sat_cmds(&mut t).iter().any(|c| matches!(c, RadioCmd::SatTone { hd: true, power: 2, .. })), "half duplex, High");
+    t.app.key_up(Key::Ptt(ferrite_core::keys::PTT_A), t.t + 50, &s);
+    t.wait(500);
+    t.hold(Key::Digit(2)); // High → Low for this pass
+    t.wait(1100);
+    assert_eq!(t.app.sat_data().prefs(1).power, 0, "a change during the pass holds");
 }
