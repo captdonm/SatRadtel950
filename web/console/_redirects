@@ -2,3 +2,4 @@
 /data/satellites.json      https://sattrakr.netlify.app/satellites.json        200
 /data/tle                  https://sattrakr-server.onrender.com/api/tle        200
 /data/celestrak-amateur    https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle   200
+/data/celestrak-catnr/:n    https://celestrak.org/NORAD/elements/gp.php?CATNR=:n&FORMAT=tle   200

@@ -227,6 +227,22 @@ async function loadData() {
       if (added) used.push(`${name} (${added})`);
     } catch { /* next */ }
   }
+  // Satellites on the list with no keps yet (the music beacons aren't in the amateur files): one CelesTrak look-up
+  // each by NORAD number, at most 40, all at once.
+  const need = [...new Set(list.satellites.filter((e) => !S.usable(e)).flatMap((e) => e.norad_ids || [])
+    .filter((n) => Number.isInteger(n) && n > 0 && !tles.has(n)))].slice(0, 40);
+  if (need.length) {
+    msg.textContent = `Getting keps for ${need.length} more satellites from CelesTrak…`;
+    let added = 0;
+    await Promise.all(need.map(async (n) => {
+      try {
+        for (const [k, t] of S.parseTles(await getText(`/data/celestrak-catnr/${n}`, 20000))) {
+          if (!tles.has(k)) { t.src = "CelesTrak"; tles.set(k, t); added++; }
+        }
+      } catch { /* that one stays without keps */ }
+    }));
+    if (added) used.push(`CelesTrak by number (${added})`);
+  }
   tleSources = used;
   if (!tles.size) { msg.className = "msg bad"; msg.textContent = "Couldn't get any keps. Check the internet and reload."; return; }
   const { sats, skipped } = S.candidates(list, tles);
