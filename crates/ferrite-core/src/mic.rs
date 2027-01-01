@@ -3,8 +3,8 @@
 //! firmware's mic task feeds received bytes to [`Parser`] and sends [`reply`]. Source: stock V0.14's parser
 //! (0x080263xx) and key tables (0x0802FB45, 0x0802FAEB), `~/Code/rm08/analysis/keypad.md`.
 //!
-//! Not yet checked on a radio (one wire capture settles them): the event types the mic sends, which knob code is up,
-//! and wire code 0x00 (maybe the mic knob's push).
+//! Not yet checked on a radio (one wire capture settles them): the event types the mic sends, and wire code 0x00 (maybe the mic
+//! knob's push). The knob's up and down codes are right (Dec 27, 2026: five clicks clockwise, five steps up).
 //!
 //! Frame, mic to radio: `A5 type code sum`, sum = (A5 + type + code) & 0xFF. Reply: `A5 status (A5 + status)`.
 
@@ -88,7 +88,7 @@ pub fn decode(frame: [u8; 4]) -> Option<Event> {
         return None;
     }
     match (t, c) {
-        // the knob: one click (0x16 / 0x17) or a fast step (0x18 / 0x19), up then down (stock's order, unchecked)
+        // the knob: one click (0x16 / 0x17) or a fast step (0x18 / 0x19), up then down (stock's order, checked on a radio)
         (T_KNOB, 0x16 | 0x18) => Some(Event::Knob(1)),
         (T_KNOB, 0x17 | 0x19) => Some(Event::Knob(-1)),
         (T_DOWN, c) => key(c).map(Event::Down),

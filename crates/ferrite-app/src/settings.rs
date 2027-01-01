@@ -122,31 +122,22 @@ pub const ON_OFF: [&str; 2] = ["Off", "On"];
 /// Power-on message (0 7 3 2): what the logo screen shows under the version (BOOT-9).
 pub const POWER_ON: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0Callsign\0Text\0");
 /// Boot screen (0 7 3 3).
-pub const BOOT_SCREENS: [&str; 2] = ["Logo", "Owner card"];
-/// 0 7 3 4 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
+pub const BOOT_SCREENS: ferrite_core::strtab::List = ferrite_core::strtab::List("Logo\0Owner card\0Picture\0");
+/// [`Settings::boot_card`] at Owner card and at Picture ([`BOOT_SCREENS`]).
+pub const BOOT_CARD: u8 = 1;
+pub const BOOT_PICTURE: u8 = 2;
+/// Picture time (0 7 3 4, BOOT-20.3): how long the boot picture shows, and the same in ms.
+pub const PICTURE_TIMES: ferrite_core::strtab::List = ferrite_core::strtab::List("2.5 s\x005 s\x0010 s\0");
+pub const PICTURE_MS: [u16; 3] = [2_500, 5_000, 10_000];
+/// 0 7 3 5 (VFO-18.3): how the airband's 8.33 kHz channels show: by ICAO channel name, or by frequency.
 pub const AIR_833: [&str; 2] = ["ICAO name", "Frequency"];
-/// Drive view (0 7 3 5, the RM-08's, `drive-view`): home's drive layout while moving (Auto), always, or never. Kept
-/// in [`Settings::spare_tokens`]' last byte ([`DRIVE_BYTE`]; zero, Auto, on the RT-950 and in older records).
-pub const DRIVE_VIEWS: ferrite_core::strtab::List = ferrite_core::strtab::List("Auto\0Always\0Never\0");
-/// [`DRIVE_VIEWS`]' byte in [`Settings::spare_tokens`] (the Bluetooth group's take the first 27, `z_bluetooth`).
-pub const DRIVE_BYTE: usize = 29;
-/// W8CPT-SpaceOdyssey950 (R22): Speaker boost (0 7 3 5), in [`Settings::spare_tokens`]' byte 28 (zero, Off, in older
-/// records): more receive audio, 2 dB a step.
+/// W8CPT-SpaceOdyssey950 (R22): Speaker boost, in [`Settings::spare_tokens`]' byte 28 (zero, Off, in older records):
+/// more receive audio, 2 dB a step.
 pub const SPK_BOOSTS: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\0+2 dB\0+4 dB\0+6 dB\0");
 pub const BOOST_BYTE: usize = 28;
 
 impl Settings {
-    /// 0 7 3 5's choice ([`DRIVE_VIEWS`]); a damaged byte reads Auto.
-    pub fn drive(&self) -> u8 {
-        let v = self.spare_tokens[DRIVE_BYTE];
-        if (v as usize) < DRIVE_VIEWS.len() { v } else { 0 }
-    }
-
-    pub fn set_drive(&mut self, v: u8) {
-        self.spare_tokens[DRIVE_BYTE] = v;
-    }
-
-    /// R22: 0 7 3 5's Speaker boost ([`SPK_BOOSTS`]); a damaged byte reads Off.
+    /// R22: Speaker boost ([`SPK_BOOSTS`]); a damaged byte reads Off.
     pub fn boost(&self) -> u8 {
         let v = self.spare_tokens[BOOST_BYTE];
         if (v as usize) < SPK_BOOSTS.len() { v } else { 0 }
@@ -185,12 +176,12 @@ pub struct Settings {
     /// 0 8 6 1, capitals (SETUP-12).
     pub callsign: Text<10>,
     /// The owner card (SETUP-11): name, phone, e-mail. Entered on the radio only in setup page 4, then edited
-    /// in the web app only; shown at boot when [`Settings::boot_card`] is on. The e-mail goes on in
+    /// in the web app only; shown at boot when [`Settings::boot_card`] says so. The e-mail goes on in
     /// [`Settings::email_more`]: read and change the lines with [`Settings::owner_line`] and
     /// [`Settings::set_owner_line`].
     pub owner: [Text<20>; 3],
-    /// 0 7 3 3: the boot screen is the owner card (BOOT_SCREENS[1]), not the logo.
-    pub boot_card: bool,
+    /// 0 7 3 3: the boot screen, an index into [`BOOT_SCREENS`] (the owner card's bool before 0.9.20: the same byte).
+    pub boot_card: u8,
     /// 0 7 3 2: the boot screen's line under the logo, an index into [`POWER_ON`] (BOOT-9), and its text.
     pub pon: u8,
     pub pon_text: Text<16>,
@@ -312,7 +303,8 @@ pub struct Settings {
     pub lpm: u8,
     pub lpm_below: u8,
     /// Unused, kept so the fields after it stay where older records have them: it held Bluetooth approval tokens
-    /// until decision 104 (PIN only). Saved as zeros.
+    /// until decision 104 (PIN only). Saved as zeros; on the RM-08 its Bluetooth group's, `z_bluetooth`, but for byte 29,
+    /// where RM-08 test builds kept a setting since gone: 0, 1 or 2 in their records, so not to be used again.
     pub spare_tokens: [u8; 30],
     /// 0 7 4 1: the screen goes dark after this ([`BACKLIGHT_TIMES`] index; 0 never).
     pub backlight: u8,
@@ -333,12 +325,12 @@ pub struct Settings {
     /// 0 9 3 2: channel-only mode (PIN-5): no V/M, MENU 0 or editing; hold # leaves it.
     pub chan_only: bool,
     /// Cable log (0 9 9 4, TERM-28): the plain log on the cable in the normal build, until a byte arrives. Its
-    /// bit was Follow's (0 1 6 2 then, dropped in decision 81), so the saved flag bits after it keep their places.
+    /// bit was Follow's (0 1 7 2 then, dropped in decision 81), so the saved flag bits after it keep their places.
     pub cable_log: bool,
     /// 0 5 5 4: APRS beacons send the fixed position even with a GPS fix (APRS-31; the bit was Follow return's,
     /// dropped in decision 81, so an old record reads GPS).
     pub aprs_fixed: bool,
-    /// 0 1 6 3: channel scans also listen on each channel's input (its TX frequency) when it has a shift or
+    /// 0 1 7 3: channel scans also listen on each channel's input (its TX frequency) when it has a shift or
     /// split (SCAN-22).
     pub scan_tx: bool,
     /// 0 8 8 1: the CTCSS/DCS level sent, around the calibration's ([`TONE_LEVELS`]; TONE-16).
@@ -369,7 +361,7 @@ pub struct Settings {
     pub arrival: u8,
     /// 0 7 9: an idle menu goes home after this ([`MENU_TIMEOUTS_S`]; 0 never; MENU-28).
     pub menu_timeout: u8,
-    /// 0 1 6 1: how long # on home pauses watch ([`PAUSE_TIMES_S`]; WATCH-6).
+    /// 0 1 7 1: how long # on home pauses watch ([`PAUSE_TIMES_S`]; WATCH-6).
     pub pause_time: u8,
     /// Unused, kept so the record's length stays: it held 0 9 1 2's Lock covers until decision 304 made the lock's
     /// mode a choice at each lock (KEY-14.5). Never read; whatever an older record left there has no effect.
@@ -380,9 +372,9 @@ pub struct Settings {
     pub smeter_dbm: bool,
     /// 0 2 4: what a channel shows on home ([`CHANNEL_DISPLAY`]: name, number, frequency; CHAN-33).
     pub ch_display: u8,
-    /// 0 1 6 2: frequency and channel scans start going down (SCAN-26).
+    /// 0 1 7 2: frequency and channel scans start going down (SCAN-26).
     pub scan_down: bool,
-    /// 0 1 6 4: a scan stopped by hand leaves the slot on its last hit instead of where it started (SCAN-6).
+    /// 0 1 7 4: a scan stopped by hand leaves the slot on its last hit instead of where it started (SCAN-6).
     pub scan_return_hit: bool,
     /// 0 7 5 6: the message sound's own volume (`tonegen::CHIME_LEVELS`; APRS-6.2).
     pub msg_vol: u8,
@@ -439,7 +431,7 @@ pub struct Settings {
     /// 0 7 1 2 (DISP-18.2): the Colour theme's colour, an index into [`COLORS`]. Stored at the record's end: an
     /// older record reads 0, Terminal.
     pub theme_color: u8,
-    /// 0 7 3 4 (VFO-18.3): on the airband with the 8.33 kHz step, show and type the frequency itself (118.008 33)
+    /// 0 7 3 5 (VFO-18.3): on the airband with the 8.33 kHz step, show and type the frequency itself (118.008 33)
     /// instead of the ICAO channel name (118.010, VFO-18.2). Stored at the record's end: an older record reads
     /// false, the names.
     pub air_freq: bool,
@@ -484,6 +476,12 @@ pub struct Settings {
     /// 0 4 8 (APRS-6.6, APRS-6.7): a message to you shows the message card (on, the default) or a toast (off), apart
     /// from Popups (0 4 4), which is the decoders' toasts.
     pub msg_card: bool,
+    // ---- 0.9.20: at the record's end; an older record reads the default ----
+    /// 0 7 3 4 (BOOT-20.3): how long the boot picture shows, an index into [`PICTURE_TIMES`].
+    pub picture_time: u8,
+    /// 0 1 6 Dual scan (SCAN-30): a channel scan spanning both bands walks them at once, on both chips. Off by default:
+    /// it uses more battery. Stored at the record's end: an older record reads Off.
+    pub dual_scan: bool,
 }
 
 /// TONE-21.5 (0 7 5 8): [`Settings::permit_vol`]'s stored value for no change from Beep volume.
@@ -508,7 +506,7 @@ pub const OWNER_MAX: [usize; 3] = [20, 20, 40];
 /// 0 7 9's choices, seconds (0 never; MENU-28) and names. 30 s by default.
 pub const MENU_TIMEOUTS_S: [u8; 6] = [0, 10, 20, 30, 45, 60];
 pub const MENU_TIMEOUT_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("Off\x0010 s\x0020 s\x0030 s\x0045 s\x0060 s\0");
-/// 0 1 6 1's choices, seconds (WATCH-6) and names. 1 min by default.
+/// 0 1 7 1's choices, seconds (WATCH-6) and names. 1 min by default.
 pub const PAUSE_TIMES_S: [u16; 3] = [30, 60, 300];
 pub const PAUSE_TIME_NAMES: ferrite_core::strtab::List = ferrite_core::strtab::List("30 s\x001 min\x005 min\0");
 /// 0 2 4's choices (CHAN-33).
@@ -615,6 +613,12 @@ impl Settings {
         self.kiss_on_cable() || self.kiss_on_bt() && self.bt
     }
 
+    /// KISS-6.3 (ferrite#885): 0 5 3 is on KISS, its port Bluetooth, and Bluetooth (0 9 2 1) off: KISS waits for
+    /// Bluetooth, and the radio says so (the switch-on toast, the Status page, 0 5 3's and 0 5 8's help).
+    pub fn kiss_waits_bt(&self) -> bool {
+        self.kiss_on_bt() && !self.bt
+    }
+
     /// KISS-6.1: the port 0 5 3's KISS uses: the one in use, else the one kept (Bluetooth by default).
     pub fn kiss_port_kept(&self) -> u8 {
         match (self.kiss_port, self.kiss_via) {
@@ -643,7 +647,7 @@ impl Settings {
     pub const DEFAULT: Settings = Settings {
         callsign: Text::EMPTY,
         owner: [Text::EMPTY; 3],
-        boot_card: false,
+        boot_card: 0,
         pon: 1,
         pon_text: Text::EMPTY,
         region: 0,
@@ -777,6 +781,8 @@ impl Settings {
         permit_vol: PERMIT_VOL_ZERO,
         rx_gate: true,
         msg_card: true,
+        picture_time: 0,
+        dual_scan: false,
     };
 
     /// Values a stored or linked record may hold out of range, brought back in (load_settings, the link's
@@ -900,12 +906,12 @@ impl Settings {
         (s != 0).then_some(s as u32 * 1000)
     }
 
-    /// WATCH-6: how long # pauses watch, seconds (0 1 6 1).
+    /// WATCH-6: how long # pauses watch, seconds (0 1 7 1).
     pub fn pause_s(&self) -> u16 {
         PAUSE_TIMES_S[(self.pause_time as usize).min(PAUSE_TIMES_S.len() - 1)]
     }
 
-    /// WATCH-6: the pause as 0 1 6 1 shows it ("30 s", "1 min", "5 min"), for the toast.
+    /// WATCH-6: the pause as 0 1 7 1 shows it ("30 s", "1 min", "5 min"), for the toast.
     pub fn pause_name(&self) -> &'static str {
         PAUSE_TIME_NAMES.at((self.pause_time as usize).min(PAUSE_TIME_NAMES.len() - 1))
     }
@@ -985,7 +991,7 @@ impl Settings {
     pub fn boot_owner(&self) -> Option<Owner<'_>> {
         let [name, phone, email] = &self.owner;
         let any = !self.callsign.is_empty() || self.owner.iter().any(|t| !t.is_empty());
-        (self.boot_card && any).then(|| Owner {
+        (self.boot_card == BOOT_CARD && any).then(|| Owner {
             name: name.as_bytes(),
             phone: phone.as_bytes(),
             email: email.as_bytes(),

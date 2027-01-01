@@ -247,6 +247,7 @@ impl Setup {
                 0 => s.layout = cyc(s.layout, LAYOUTS.len()),
                 _ => s.theme = cyc(s.theme, THEMES.len()),
             },
+            Ask::BatterySave if crate::NO_BSAVE => {}
             Ask::BatterySave => {
                 let r = cyc(self.row, SAVE.len());
                 app.change(Item::BatterySave, r as i32 - app.bsave as i32);

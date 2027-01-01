@@ -191,7 +191,7 @@ fn ram_is_small() {
     // to 2456; the channel last used in the 8 most recent zones (CHAN-11.1: 6 bytes each), to 2504; the inbox's
     // pages counted once per data version (INBOX-6.2: 8 bytes), to 2512; the APRS settings' 70 cm frequency
     // (APRS-15.4: 2 bytes) and smart beaconing's preset and values (APRS-24.2: 8 bytes), 16 with padding, to 2528;
-    // 0 7 3 5's Auto (the RM-08's drive view: moving or not, and since when, 4 bytes) and Speaker mic gain in the
+    // four bytes since gone and Speaker mic gain in the
     // settings (VOX-15.4: 1 byte), 8 with padding, to 2536; the help card's page in a split help (HELP-3: Ferrite
     // XL's 16 px help over pages, 1 byte), 8 with padding, to 2544; the message card's message and its wait for
     // home (APRS-6.6: the sender, 10 bytes, the text, 67, and a flag), 80 with padding, to 2624; each VFO's mode per
@@ -208,7 +208,19 @@ fn ram_is_small() {
     // The nearest waypoint kept per fix (GPS-15.4: 14 bytes), 8 more with the padding there was.
     // The link's band scope (LINK-84.1: a head's step and bars, 4 bytes): 8 with padding on the RM-08, in what padding
     // there was elsewhere.
-    let most = 2664 + 680 + 240 + 160 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
+    // The KISS port's decoder, whose buffer Hybrid mode's outgoing frame is joined in (KISS-6, LINK-83: 336 bytes for the
+    // frame's 328): 8, and the APRS task holds none.
+    // The boot picture (BOOT-20: the screen under it and its end): 16, 8 of it in what padding there was.
+    // Scans: where each slot's stopped by channel (24), the skips by channel and the lists' sums (22), a lost answer's
+    // time, and whose dual scan has the watch paused, each slot's added zones, the watch mask sent, a preset scan's range and when
+    // the list went last: 88 with padding. A scan's list read a part a tick, what it came to so far: 48. Scans started and not
+    // reported yet, and each slot's hit count: 8 with padding.
+    // The zones page on a full radio: Nearby's four channels and where they were found (20 more), a zone's preview (16)
+    // and where the Nearby view was found (8), kept so that a readback doesn't read every channel again: 48 with padding.
+    // The satellite the open pass page is on (SAT-21: its number, its place, the list's version, 12 bytes): 16 with padding.
+    // The item of a list a page acts on (screens/held.rs: its list, row, length, hash and version, 16 bytes): 8, the rest
+    // in what padding there was.
+    let most = 2664 + 680 + 240 + 160 + 8 + 8 + 8 + 88 + 48 + 8 + 48 + 16 + 8 + if cfg!(feature = "bt-audio") { 352 } else { 0 } + if ferrite_core::model::MODEL.id == 2 { 16 } else { 0 };
     // W8CPT-SpaceOdyssey950 (R6): the pass recorder (its index of 24 recordings, the writer, the flash ops waiting)
     let r = core::mem::size_of::<crate::rec::Rec>();
     std::println!("Rec: {r} bytes");
@@ -532,7 +544,8 @@ fn status_link_opens_its_setting_not_the_remembered_row() {
     t.tap(Key::Exit);
     t.tap(Key::Digit(0)); // MENU 0 0: Status
     assert!(matches!(t.app.screen(), Screen::Status(_)), "{:?}", t.app.screen());
-    t.app.screen = Screen::Status(Status { row: 17, from_menu: true }); // the VOX row
+    let vox = crate::screens::status::row_names().position(|n| n == "VOX").unwrap() as u8;
+    t.app.screen = Screen::Status(Status { row: vox, from_menu: true });
     t.tap(Key::Menu);
     assert_eq!(row(&t), (8, 2, 0), "the VOX setting, not Tail");
     t.tap(Key::Exit);
@@ -1171,6 +1184,10 @@ pub(crate) mod ui {
 
 /// Group B: transmit, scan, scope, tone search, counter, FM, HF, weather, alert, crossband, layouts.
 mod radio_activity;
+mod scan_op_a;
+mod scan_op_b;
+mod scan_op_c;
+mod max_d;
 mod bcast;
 mod lights;
 /// The settings wired in decision 243.
@@ -1194,6 +1211,9 @@ mod tonehint;
 /// Quick mute (HOME-15).
 mod mute;
 mod slot_off;
+/// Fishing for bugs, Dec 29, 2026: crossband on a held or off slot, PTT on a satellite refusal, the GPS bars.
+mod fish_5;
+mod fish_1;
 /// The quick menu on hold \* (HOME-17).
 mod qmenu;
 /// The UI readback (LINK-19).
@@ -1208,12 +1228,17 @@ mod app_api;
 mod remote_edges;
 /// The APRS card's text lines.
 mod aprs_text;
+/// The APRS task's bugs found reading at random (rod 6).
+mod fish_6;
 /// Satellite mode's radio commands, alarm and mark (chapter 28a).
 mod sat;
+mod fish_8;
 /// ACARS's screen (chapter 27b, on trial).
 mod acars;
 /// PTT during an SSTV picture going out (SSTV-5.6, TX-24.2).
 mod sstv_ptt;
+/// Bugs found reading files drawn at random (Dec 29, 2026).
+mod fish_2;
 /// Power on reopens the tool open at power off (BOOT-19).
 mod resume;
 /// The talk permit's editor and settings (TONE-21).
@@ -1227,6 +1252,14 @@ mod dim;
 mod audio_filters;
 /// Property tests: random streams over the exclusive modes, monitors and scans (MODE-1, PWR-24.4, SQL-14.1, SCAN-6).
 mod props_modes;
+/// A random operator at a scanning radio, the App and the real scan engines together (chapter 14).
+mod scan_op_d;
+
+mod max_c;
+/// Bugs found by reading (rod 4): satellites, the address book, a station's options.
+mod fish_4;
+/// Every way to transmit against every rule for it, Dec 29, 2026.
+mod theme_2;
 
 /// Group D's screens: setup, PIN, key test, link, FM broadcast, HF mode, alert, the menu's groups.
 #[path = "tests_d.rs"]

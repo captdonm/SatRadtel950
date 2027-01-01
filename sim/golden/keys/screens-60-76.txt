@@ -261,7 +261,7 @@ HASH       -> = | Watch(3)
 4          -> Range presets
 5          -> Skip list
 6          -> =
-7          -> = | toast "No item" "with that number"
+7          -> =
 8          -> = | toast "No item" "with that number"
 9          -> = | toast "No item" "with that number"
 SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
@@ -440,8 +440,8 @@ knob +1    -> =
 knob -1    -> =
 
 ## 69 B22 Satellites
-MENU       -> = | SatRx(43779379); SatUp(14599207); SatTone { tone: 670, hd: false, power: 0 }
-BACK       -> Home | SatRx(0); Monitor { slot: 0, on: false }; VoxScreen(true)
+MENU       -> = | SatRx(43779379); SatUp(14599207); SatTone { tone: 670, hd: true, power: 2 }
+BACK       -> Home | SatRx(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -460,10 +460,10 @@ HASH       -> =
 7          -> =
 8          -> =
 9          -> =
-SIDE1      -> = | Monitor { slot: 0, on: false } | toast "Squelch" "on: SIDE1 opens"
+SIDE1      -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false } | toast "Squelch" "off: downlink open"
 SIDE2      -> =
 hold MENU  -> =
-hold BACK  -> Home | SatRx(0); Monitor { slot: 0, on: false }; VoxScreen(true)
+hold BACK  -> Home | SatRx(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -482,9 +482,9 @@ hold 6     -> =
 hold 7     -> =
 hold 8     -> =
 hold 9     -> =
-hold SIDE1 -> =
+hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
 hold SIDE2 -> =
-PTT        -> Home | SatRx(0); Monitor { slot: 0, on: false }; TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Home | SatRx(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> =
 knob -1    -> =
 
@@ -546,7 +546,7 @@ LEFT       -> =
 RIGHT      -> =
 ABC        -> =
 V/M        -> =
-STAR       -> =
+STAR       -> = | toast "Delete picture?" "*: this, 0: all"
 HASH       -> =
 0          -> =
 1          -> =

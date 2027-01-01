@@ -7,7 +7,10 @@ impl ferrite_radio::Hw for Radio {
     fn pin(&mut self, p: Pin, high: bool) {
         match p {
             Pin::Sel(s) => {
-                RF_PINS[s as usize].write(high);
+                // SAFE-11.1: the third receive path is after the PA drive in the RM-08's pins, and in no other radio's
+                if let Some(p) = RF_PINS.get(s as usize + (s == Sel::MidRx) as usize) {
+                    p.write(high);
+                }
                 // The board's transmit enable with its TX select (the RM-08's PE6; the RT-950 Pro has none).
                 if s.is_tx() {
                     crate::board::tx_enable(high);

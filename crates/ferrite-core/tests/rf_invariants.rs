@@ -17,7 +17,7 @@ use ferrite_core::txseq::{Cfg, Kind, Req, TxSeq};
 
 #[derive(Default)]
 struct Pins {
-    sel: [bool; 6],
+    sel: [bool; 7],
     relay: bool,
     pa: bool,
     chip_tx: [bool; 2],
@@ -119,11 +119,11 @@ impl Pins {
 
 impl Pins {
     fn rx_sel(&self) -> Option<Sel> {
-        Sel::ALL.into_iter().find(|s| !s.is_tx() && self.sel[*s as usize])
+        Sel::ALL.iter().copied().find(|s| !s.is_tx() && self.sel[*s as usize])
     }
 
     fn tx_sel(&self) -> Option<Sel> {
-        Sel::ALL.into_iter().find(|s| s.is_tx() && self.sel[*s as usize])
+        Sel::ALL.iter().copied().find(|s| s.is_tx() && self.sel[*s as usize])
     }
 }
 
@@ -158,7 +158,7 @@ fn random_sequences_keep_the_rules() {
             match rng.next(8) {
                 0 | 1 => {
                     let cause = [Cause::ActiveSlot, Cause::Auto, Cause::HfReceiver][rng.next(3) as usize];
-                    let rx = if rng.next(6) == 0 { Rx::Si } else { Rx::Bk(Sel::ALL[rng.next(6) as usize]) };
+                    let rx = if rng.next(6) == 0 { Rx::Si } else { Rx::Bk(Sel::ALL[rng.next(Sel::ALL.len() as u32) as usize]) };
                     let r = path.rx(rx, cause, now, &mut s);
                     assert!(r.is_err() || !keyed_before, "{what}: RX change while keyed");
                 }
@@ -342,8 +342,8 @@ fn sizes() {
     assert_eq!(size_of::<Path>(), 48);
     assert_eq!(size_of::<Steps>(), 33);
     assert_eq!(size_of::<TxSeq>(), 40); // 36 before TX-38.1's warned flag
-    assert_eq!(size_of::<ferrite_core::watch::Watch>(), 56); // 46 + padding: WATCH-17.3's last look per chip; APRS-21.4's 8
-    assert_eq!(size_of::<ferrite_core::scan::Scan>(), 56); // 60 before SCAN-5.1 dropped the hit start time
+    assert_eq!(size_of::<ferrite_core::watch::Watch>(), 64); // 52 + padding: SCAN-21.4's look; WATCH-17.3's last look per chip; APRS-21.4's 8
+    assert_eq!(size_of::<ferrite_core::scan::Scan>(), 92); // SCAN-29's two flags; SCAN-20.5's 8 wrong tones, 32
     // The repeater: 168 bytes, 100 of them the running screen's XbLive (the 60-column strip); held only while
     // the repeater runs, in the Radio task's state.
     assert_eq!(size_of::<ferrite_core::xb::Repeater>(), 168);

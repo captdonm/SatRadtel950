@@ -20,11 +20,12 @@
 //! - a bench test (decision 114, SAFE-24): [`Path::set_both`] holds both band receive selects on (VHF RX PB0 and
 //!   UHF RX PE12, the two LNAs), so the watch hop between a VHF and a UHF slot toggles no select. Never the HF
 //!   select, never with the relay energised; every key-up clears both before any TX select, the safe state and
-//!   HF mode drop it.
+//!   HF mode drop it. Each of its owners ([`Hold`]) asks for itself ([`Path::hold_both`]): both stay on while any does.
 
 use crate::freq::{band, Band, Freq10};
 
-/// The six path selects, in `RF_PINS` order (the PA drive is the seventh pin, [`Act::PaZero`]).
+/// The path selects: the first six in `RF_PINS` order (the PA drive is the seventh pin, [`Act::PaZero`]), then the
+/// RM-08's third receive path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Sel {
@@ -34,16 +35,32 @@ pub enum Sel {
     UhfTx,
     HfRx,
     HfTx,
+    /// SAFE-11.1: 200-300 MHz on the RM-08 (PB2, stock's band 2, 0x0801E166), on chip 0; it transmits on [`Sel::VhfTx`]
+    /// (0x0801E18E's table). Never held on beside the UHF one ([`Path::hold_both`]): it receives alone.
+    MidRx,
 }
 
-impl Sel {
-    pub const ALL: [Sel; 6] = [Sel::VhfRx, Sel::VhfTx, Sel::UhfRx, Sel::UhfTx, Sel::HfRx, Sel::HfTx];
+/// SAFE-11.1: this radio has the third receive path ([`Sel::MidRx`]).
+const MID_RX: bool = crate::model::MODEL.id == 2;
 
-    /// The receive select for a frequency. The 200-300 MHz band's own path is not known yet: it uses the VHF
+/// [`Sel::ALL`]: a named static, so it is in fast flash (read by [`Path::safe`], from interrupts).
+static SELS: [Sel; 6 + MID_RX as usize] = {
+    let mut a = [Sel::MidRx; 6 + MID_RX as usize];
+    (a[0], a[1], a[2]) = (Sel::VhfRx, Sel::VhfTx, Sel::UhfRx);
+    (a[3], a[4], a[5]) = (Sel::UhfTx, Sel::HfRx, Sel::HfTx);
+    a
+};
+
+impl Sel {
+    /// This radio's.
+    pub const ALL: &'static [Sel] = &SELS;
+
+    /// The receive select for a frequency. The RT-950 Pro has no path of its own for 200-300 MHz: it uses the VHF
     /// front end, as chip 0 does.
     pub fn rx(f: Freq10) -> Sel {
         match band(f).0 {
             Band::Hf => Sel::HfRx,
+            Band::B200 if MID_RX => Sel::MidRx,
             Band::Vhf | Band::B200 => Sel::VhfRx,
             Band::B300 | Band::Uhf => Sel::UhfRx,
         }
@@ -59,13 +76,14 @@ impl Sel {
             Sel::VhfRx | Sel::VhfTx => Sel::VhfRx,
             Sel::UhfRx | Sel::UhfTx => Sel::UhfRx,
             Sel::HfRx | Sel::HfTx => Sel::HfRx,
+            Sel::MidRx => Sel::MidRx,
         }
     }
 
     fn to_tx(self) -> Sel {
         // A match, not `ALL[..]`: no table to read (unnamed constant tables sit in the firmware's slow flash).
         match self {
-            Sel::VhfRx | Sel::VhfTx => Sel::VhfTx,
+            Sel::VhfRx | Sel::VhfTx | Sel::MidRx => Sel::VhfTx,
             Sel::UhfRx | Sel::UhfTx => Sel::UhfTx,
             Sel::HfRx | Sel::HfTx => Sel::HfTx,
         }
@@ -77,12 +95,12 @@ impl Sel {
 
     /// The BK4829 behind it: 0 VHF, 1 UHF and HF.
     pub fn chip(self) -> u8 {
-        (self as u8 >= 2) as u8
+        !matches!(self, Sel::VhfRx | Sel::VhfTx | Sel::MidRx) as u8
     }
 
     /// The relay state it needs: energised for the HF path (WATCH-10).
     pub fn relay(self) -> bool {
-        self as u8 >= 4
+        matches!(self, Sel::HfRx | Sel::HfTx)
     }
 }
 
@@ -222,7 +240,7 @@ pub struct Path {
     /// The guard's last relay switch times (ms), oldest first once full.
     times: [u32; GUARD_SWITCHES],
     nt: u8,
-    /// [`F_ALARM`], [`F_MUTED`] and [`F_BOTH`] (one byte, so the machine stays 48 bytes).
+    /// [`F_ALARM`], [`F_MUTED`] and the [`Hold`]s (one byte, so the machine stays 48 bytes).
     flags: u8,
     /// Keyed by [`Path::key_up_xb`]: 0 no, 1 keyed with the mic selected (PA15 high), 2 with the repeat audio.
     xb: u8,
@@ -233,8 +251,24 @@ const F_ALARM: u8 = 1;
 /// The last mute asked for: a receive path selected while muted unmutes, or the safe state's mute at boot stayed
 /// on and no receive audio reached the speaker (black radio, Oct 12, 2026).
 const F_MUTED: u8 = 2;
-/// Both band receive selects held on ([`Path::set_both`], the bench test of decision 114): RAM only, off at boot.
-const F_BOTH: u8 = 4;
+
+/// Who holds both band receive selects on ([`Path::hold_both`], SAFE-24), a flag each: one letting go leaves the
+/// others' hold. RAM only, none at boot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Hold {
+    /// The bench's `rx both` (TERM-29).
+    Bench = 4,
+    /// A broadcast playing (BCR-23.1).
+    Bcast = 8,
+    /// Dual scan (SCAN-30).
+    Dual = 16,
+    /// A kept slot C on one chip beside a slot on the other (WATCH-2.2).
+    Kept = 32,
+    /// The frequency counter (TSRCH-10.3).
+    Counter = 64,
+}
+const F_BOTH: u8 = Hold::Bench as u8 | Hold::Bcast as u8 | Hold::Dual as u8 | Hold::Kept as u8 | Hold::Counter as u8;
 
 /// VHF RX or UHF RX: the two selects [`Path::set_both`] holds.
 fn vu(s: Sel) -> bool {
@@ -301,9 +335,14 @@ impl Path {
         self.flags & F_BOTH != 0
     }
 
+    /// `who` holds them.
+    pub fn holds(&self, who: Hold) -> bool {
+        self.flags & who as u8 != 0
+    }
+
     /// The two are on now: held, not keyed (a crossband key-up cleared the other already), and receiving on VHF
     /// RX or UHF RX.
-    fn both_live(&self) -> bool {
+    pub fn both_live(&self) -> bool {
         self.both() && self.tx.is_none() && self.xb == 0 && matches!(self.rx, Rx::Bk(s) if vu(s))
     }
 
@@ -312,23 +351,30 @@ impl Path {
     /// receive path is on; the next one sets both), and from then the receive path between VHF and UHF changes
     /// no pin. Refused while keyed (TX-29) and while the relay is energised, HF receives or the SI4732 has the
     /// input (HF mode): never the HF select, never anything needing the relay. Off: the other band's select
-    /// cleared, the one receiving now kept. RAM only, off at boot.
+    /// cleared, the one receiving now kept, unless another of the [`Hold`]s wants both. RAM only, off at boot.
     pub fn set_both(&mut self, on: bool, out: &mut Steps) -> Result<(), Blocked> {
+        self.hold_both(Hold::Bench, on, out)
+    }
+
+    /// [`Path::set_both`] for `who`: the selects change only with the first hold and the last.
+    #[inline(never)]
+    pub fn hold_both(&mut self, who: Hold, on: bool, out: &mut Steps) -> Result<(), Blocked> {
         if self.tx.is_some() {
             return Err(Blocked::Keyed);
         }
-        if on == self.both() {
+        if on == self.holds(who) {
             return Ok(());
         }
         if on && (self.relay || matches!(self.rx, Rx::Si | Rx::Bk(Sel::HfRx))) {
             return Err(Blocked::NeedsRelay);
         }
+        let was = self.both();
+        self.flag(who as u8, on);
         if let Rx::Bk(s) = self.rx {
-            if vu(s) {
+            if vu(s) && self.both() != was {
                 out.push(Act::Sel(other(s), on));
             }
         }
-        self.flag(F_BOTH, on);
         Ok(())
     }
 
@@ -625,7 +671,7 @@ impl Path {
             out.push(Act::ChipRx(tx.chip()));
             out.push(Act::Wait(UNKEY_WAIT_MS));
         }
-        for s in Sel::ALL {
+        for &s in Sel::ALL {
             out.push(Act::Sel(s, false));
         }
         out.push(Act::SiInput(false));
@@ -802,11 +848,42 @@ mod tests {
     #[test]
     fn sel_from_freq() {
         assert_eq!(Sel::rx(mhz(146)), Sel::VhfRx);
-        assert_eq!(Sel::rx(mhz(223)), Sel::VhfRx);
+        assert_eq!(Sel::rx(mhz(223)), if MID_RX { Sel::MidRx } else { Sel::VhfRx });
         assert_eq!(Sel::tx(mhz(446)), Sel::UhfTx);
         assert_eq!(Sel::rx(mhz(28)), Sel::HfRx);
         assert_eq!((Sel::VhfTx.chip(), Sel::UhfRx.chip(), Sel::HfTx.chip()), (0, 1, 1));
         assert!(Sel::HfRx.relay() && !Sel::UhfTx.relay());
+    }
+
+    /// SAFE-11.1: the RM-08 receives 200-300 MHz on its third path (PB2, as stock), alone: 2 m's select goes off first,
+    /// a hold on both band selects waits while it receives, and it transmits on 2 m's path and comes back.
+    #[test]
+    fn third_receive_path() {
+        let rx = Sel::rx(mhz(223));
+        assert_eq!((rx.chip(), rx.relay(), rx.is_tx(), Sel::tx(mhz(223))), (0, false, false, Sel::VhfTx));
+        assert_eq!((Sel::rx(mhz(200) - 1), Sel::rx(mhz(300))), (Sel::VhfRx, Sel::UhfRx));
+        assert_eq!(rx == Sel::MidRx, crate::model::MODEL.id == 2, "the RT-950 Pro has no such path");
+        if !MID_RX {
+            assert!(!Sel::ALL.contains(&Sel::MidRx));
+            return;
+        }
+        let (mut p, _) = plan(|p, s| p.rx(Rx::Bk(Sel::VhfRx), Cause::ActiveSlot, 0, s).unwrap());
+        let step = |p: &mut Path, f: &mut dyn FnMut(&mut Path, &mut Steps)| {
+            let mut s = Steps::default();
+            f(p, &mut s);
+            s.as_slice().to_vec()
+        };
+        let to = |r| move |p: &mut Path, s: &mut Steps| p.rx(Rx::Bk(r), Cause::Auto, 0, s).unwrap();
+        assert_eq!(step(&mut p, &mut to(Sel::MidRx)), [Act::Sel(Sel::VhfRx, false), Act::Sel(Sel::MidRx, true)]);
+        assert_eq!(step(&mut p, &mut |p, s| p.hold_both(Hold::Bcast, true, s).unwrap()), [], "not beside it");
+        assert_eq!(step(&mut p, &mut to(Sel::UhfRx)), [Act::Sel(Sel::MidRx, false), Act::Sel(Sel::UhfRx, true), Act::Sel(Sel::VhfRx, true)]);
+        assert_eq!(step(&mut p, &mut to(Sel::MidRx)), [Act::Sel(Sel::UhfRx, false), Act::Sel(Sel::VhfRx, false), Act::Sel(Sel::MidRx, true)]);
+        let up = step(&mut p, &mut |p, s| p.key_up(Sel::tx(mhz(223)), 0, s).unwrap());
+        assert_eq!(up[2..4], [Act::Sel(Sel::MidRx, false), Act::Sel(Sel::VhfTx, true)]);
+        let down = step(&mut p, &mut |p, s| p.unkey(0, s));
+        assert_eq!(down[3..5], [Act::Sel(Sel::VhfTx, false), Act::Sel(Sel::MidRx, true)]);
+        let safe = step(&mut p, &mut |p, s| p.safe(0, s));
+        assert!(Sel::ALL.iter().all(|&x| safe.contains(&Act::Sel(x, false))) && safe.len() <= 15, "every one off: {safe:?}");
     }
 
     #[test]

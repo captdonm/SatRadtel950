@@ -48,6 +48,7 @@ impl Radio {
                 let a = self.save.set_level(level, now_ms());
                 self.apply(a).await;
             }
+            RadioCmd::LowPower(_) if const { ferrite_core::model::NO_LPM } => {}
             RadioCmd::LowPower(on) => {
                 let a = self.save.set_cycle(on.then_some(ferrite_core::rxsleep::LOW_POWER), now_ms());
                 self.apply(a).await;
@@ -178,12 +179,16 @@ impl Radio {
                 (sl.scanning, sl.held, sl.hits, sl.skips) = (true, false, 0, 0);
                 log(b"scan start (channels) slot ", slot as u32);
             }
-            RadioCmd::ScanSet { .. }
+            RadioCmd::DualScan(_)
+            | RadioCmd::ScanSet { .. }
             | RadioCmd::ScanPrio { .. }
+            | RadioCmd::ScanSkipAt { .. }
+            | RadioCmd::ScanHeldAt { .. }
             | RadioCmd::ScanResume { .. }
             | RadioCmd::ScanEntry { .. }
             | RadioCmd::ScanEntryLook { .. }
-            | RadioCmd::ScanEntryTx { .. } => {}
+            | RadioCmd::ScanEntryTx { .. }
+            | RadioCmd::ScanEntryTxTone { .. } => {}
             RadioCmd::SlotParam { slot, param, value } => self.param(slot, param, value),
             RadioCmd::Watch(m) => self.watch_set = m,
             RadioCmd::Awake(m) => self.keep = m,
@@ -199,9 +204,11 @@ impl Radio {
             RadioCmd::PauseWatch(secs) => self.watcher.pause(now, secs, 1 << (self.live.tx.slot as usize % SLOTS)),
             RadioCmd::Scan { slot, on } => self.scan(slot, on),
             RadioCmd::ScanRangeSet { slot, what, f } => self.scan_range_set(slot, what, f),
-            RadioCmd::ScanSkip { slot } => {
+            RadioCmd::ScanSkip { slot, hits } => {
                 let i = slot as usize % SLOTS;
-                let o = if self.chans.is_on(i) {
+                let o = if self.scans[i].hits != hits {
+                    scan::Out::default() // meant for the call before
+                } else if self.chans.is_on(i) {
                     self.chans.skip_once(i, &mut self.scans[i], now)
                 } else {
                     let r = Range { skipped: if self.preset_slot as usize == i { &self.preset_skips[..self.preset_n as usize] } else { &[] }, ..self.ranges[i] };
@@ -231,6 +238,22 @@ impl Radio {
                     for n in 0..2u8 {
                         if self.has(n) && self.tuned[n as usize].is_some() {
                             self.chip(n).af_gain_rx();
+                        }
+                    }
+                }
+            }
+            // W8CPT-SpaceOdyssey950 (R23): the satellite downlink's squelch, straight to the chip holding it
+            // (as SQL-7.2's knob: no retune)
+            RadioCmd::SatSq(q) => {
+                self.sat_sq = q.min(9);
+                for n in 0..2u8 {
+                    if let Some((ts, f)) = self.tuned[n as usize] {
+                        if ts == super::sat::SAT_TUNED && f != 0 && self.has(n) {
+                            let regs = self.sqcal.regs(f, self.sat_sq);
+                            if self.sq_regs[n as usize] != Some(regs) {
+                                radio_chip::squelch(self.chip(n), regs);
+                                self.sq_regs[n as usize] = Some(regs);
+                            }
                         }
                     }
                 }

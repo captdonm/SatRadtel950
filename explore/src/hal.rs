@@ -38,6 +38,11 @@ fn rd16(a: u32) -> u16 {
 fn wr8(a: u32, v: u8) {
     unsafe { write_volatile(a as *mut u8, v) }
 }
+/// The firmware's capture (`hal/audio.rs`), which the board file's audio gate asks about: none here.
+#[allow(dead_code)]
+pub mod audio {
+    pub static CAPTURING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+}
 pub fn modify(a: u32, clear: u32, set: u32) {
     wr(a, rd(a) & !clear | set);
 }

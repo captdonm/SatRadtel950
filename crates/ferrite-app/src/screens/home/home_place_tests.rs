@@ -226,18 +226,3 @@ fn drawn_where_the_readback_says() {
         assert!(t.lcd.texts.iter().any(|x| *x == want(0)), "layout {layout}: {:?}", t.lcd.texts);
     }
 }
-
-/// On a landscape screen (the RM-08) the drive view's big card shows it too, right of the frequency under the name.
-#[test]
-fn drawn_on_the_drive_view() {
-    if ferrite_ui::panel::W <= ferrite_ui::panel::H {
-        return; // the RT-950 has no drive view (0 7 3 5 greyed)
-    }
-    let mut t = T::new(0);
-    t.app.set.set_drive(crate::drive::ALWAYS);
-    t.lcd.texts.clear();
-    t.app.redraw_all();
-    t.draw();
-    assert!(t.app.drive_view());
-    assert!(t.lcd.texts.iter().any(|x| *x == want(0)), "{:?}", t.lcd.texts);
-}

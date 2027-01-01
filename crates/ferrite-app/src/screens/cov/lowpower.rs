@@ -51,7 +51,8 @@ fn rx_and_tx() {
     t.live.slots[a].squelch_open = false;
     t.wait(200);
     t.ptt(true);
-    t.hold(Key::Exit); // TX-25: hold BACK goes home, still keyed
+    t.app.go_home(); // HOME-18: no key leaves the Transmit screen (TX-22); home would say TX all the same
+    t.wait(800);
     assert_eq!(t.screen(), Screen::Home);
     t.wait(1500);
     t.shows("TX");

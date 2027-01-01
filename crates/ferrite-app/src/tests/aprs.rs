@@ -229,6 +229,44 @@ fn beacons_need_aprs_mode() {
     assert_eq!(a.app.aprs_holder(), Some(Holder::Kiss));
 }
 
+/// KISS-6.3 (ferrite#885): KISS on Bluetooth with Bluetooth off waits: switching it on says so and what to do
+/// ("KISS", "Bluetooth is off: 0 9 2 1"), not "KISS on", "Bluetooth"; Bluetooth on starts it by itself (C held by
+/// KISS); Bluetooth off while it runs, or 0 5 8 moving it to Bluetooth while off, stops it with the same words; the
+/// cable needs no Bluetooth. The radio never turns Bluetooth on itself.
+#[test]
+fn kiss_waits_for_bluetooth_and_says_so() {
+    use crate::aprs::Holder;
+    let toast = |a: &A| a.app.toast.map(|t| (std::string::String::from_utf8_lossy(t.head.as_bytes()).into_owned(), std::string::String::from_utf8_lossy(t.body.as_bytes()).into_owned()));
+    let waits = Some(("KISS".into(), "Bluetooth is off: 0 9 2 1".into()));
+    let mut a = A::new();
+    a.app.set.bt = false;
+    a.app.set_aprs_select(3); // 0 5 3 on KISS, 0 5 8 on Bluetooth (the default)
+    a.tick();
+    assert_eq!(toast(&a), waits, "switched on: says it waits, and what to do");
+    assert!(a.app.aprs_holder().is_none() && !a.app.set.bt, "C kept, Bluetooth left off");
+    a.app.set.bt = true; // 0 9 2 1 on
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Kiss), "KISS starts by itself");
+    assert!(toast(&a).is_some_and(|(h, b)| h == "Slot C held by" && b.starts_with("KISS")), "{:?}", toast(&a));
+    a.app.set.bt = false; // off while KISS runs
+    a.tick();
+    assert!(a.app.aprs_holder().is_none());
+    assert_eq!(toast(&a), waits, "stopped, and why");
+    a.wait(4000);
+    crate::screens::groups::change(&mut a.app, &[5, 8], 1); // KISS to the cable
+    a.tick();
+    assert_eq!(a.app.aprs_holder(), Some(Holder::Kiss), "the cable needs no Bluetooth");
+    crate::screens::groups::change(&mut a.app, &[5, 8], 1); // back to Bluetooth, still off
+    a.tick();
+    assert!(a.app.aprs_holder().is_none());
+    assert_eq!(toast(&a), waits, "moved to Bluetooth while it is off");
+    a.app.set_aprs_select(0);
+    a.app.set.bt = true;
+    a.app.set_aprs_select(3);
+    a.tick();
+    assert_eq!(toast(&a), Some(("KISS on".into(), "Bluetooth".into())), "Bluetooth on: as before");
+}
+
 /// LINK-83, decision 111: the app over the link holds C as KISS does, so C's chip stays awake for its frames.
 #[test]
 fn frames_keep_c_awake() {
@@ -511,7 +549,7 @@ fn engine_timeline() {
 
     // A timed beacon waits while the relay is the other way, then goes.
     let s = Sample::new();
-    s.request(Op::AprsCfg(AprsCfg { beacon: 2, ..AprsCfg::DEFAULT })); // every 1 min
+    s.set_aprs_cfg(&AprsCfg { beacon: 2, ..AprsCfg::DEFAULT }); // every 1 min
     assert_eq!(s.aprs_tick(0, true, false).tx, None);
     assert!(s.beacon().waiting);
     let mut sent = None;
@@ -1393,7 +1431,7 @@ fn message_card_is_stored_and_an_older_record_loads_on() {
     back.load(&mut SliceSource(&v.0));
     assert!(!back.msg_card, "kept");
     let mut old = Settings::DEFAULT;
-    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::BYTES_0917]));
+    old.load(&mut SliceSource(&v.0[..v.0.len() - crate::persist::BYTES_0917 - crate::persist::BYTES_0920]));
     assert!(old.msg_card, "an older record: on");
 }
 

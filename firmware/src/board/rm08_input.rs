@@ -38,8 +38,8 @@ use embassy_time::{Duration, Instant, Timer};
 use ferrite_core::mic::{self, Answer, Event, Parser, Status};
 use keypad::{Encoder, Keys};
 
-/// Quadrature steps per click: 2, as the RT-950's channel knob (the same pins and stock code; the RM-08's knob's detent
-/// is still to check on a radio).
+/// Quadrature steps per click: 2, as the RT-950's channel knob (the same pins and stock code; checked on a radio, Dec 27,
+/// 2026: five clicks, five steps). It turns the other way round (`model::knob_step`).
 const PER_DETENT: i8 = 2;
 /// Stock's debounce: three equal readings in a row (0x080166BC).
 const DEBOUNCE: u8 = 3;
@@ -105,7 +105,7 @@ pub async fn task() {
     loop {
         let slow = SCREEN_DARK.load(Relaxed) && !mic.answer.on() && ms.wrapping_sub(fast_until) as i32 >= 0;
         let now_ab = (ENC_A.read(), ENC_B.read());
-        let d = enc.update(now_ab.0, now_ab.1);
+        let d = ferrite_core::model::knob_step(enc.update(now_ab.0, now_ab.1));
         if slow {
             if now_ab != ab {
                 let _ = INPUT.try_send(Input::Knob(1));

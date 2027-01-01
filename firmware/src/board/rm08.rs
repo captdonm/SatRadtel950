@@ -1,6 +1,6 @@
 //! RM-08 board: every pin the firmware uses, the safe state and start-up. Source: stock V0.14's GPIO init
-//! (0x08016EE8) and every use of its pins, `~/Code/rm08/analysis/pinmap.md`. (L) = role is likely, not yet
-//! confirmed on a radio; nothing here has run on one yet.
+//! (0x08016EE8) and every use of its pins, `~/Code/rm08/analysis/pinmap.md`. (L) = role read from the code,
+//! not confirmed by itself on a radio.
 //!
 //! The same names as the RT-950's board (`rt950.rs`), so the HAL, `bus.rs` and the tasks don't know which radio they
 //! run on. Differences that matter for safety:
@@ -35,7 +35,7 @@ pub static RF_PINS: [Pin; 9] = [
     pin(GPIOE, 13), // HF / CB RX
     pin(GPIOE, 14), // HF / CB TX
     pin(GPIOA, 5),  // PA drive (L)
-    pin(GPIOB, 2),  // the third receive path (stock's band 2)
+    pin(GPIOB, 2),  // 200-300 MHz RX (stock's band 2, `Sel::MidRx`)
     TX_EN,
 ];
 /// PE6: high from the start of a transmission to its end (stock 0x0802595E / 0x08025B44). Low in the safe state and
@@ -132,12 +132,11 @@ pub const LED_ACTIVE_HIGH: bool = true; // (L)
 pub const HAS_KEYPAD_LIGHT: bool = false;
 /// No programming cable: UART4 is the mic's line ([`MIC_RX`]). No link, terminal or cable log on it, and nothing is
 /// ever sent on it (HW.md rule 4): the fault report isn't printed, the RM-08's link task leaves UART4 alone.
-/// SAFE-8's watchdog: OFF while the RM-08 port is developed, ON for the final check (the user, Dec 7, 2026).
-/// Off, Ferrite's 'U' jumps straight into the bootloader with no reset (`rm08_boot::jump_into_bootloader`), so the
-/// bench needs no key combination; nothing but a reset stops the watchdog once it runs, and a reset switches the
-/// RM-08 off (PC15). `tools/mkbinx.sh` says so on every RM-08 build while it is off.
-pub const WATCHDOG: bool = false;
 pub const CABLE: bool = false;
+/// SAFE-8's watchdog: off (Alex, Dec 29, 2026). The WDT can't be used here: only a reset stops it, a reset switches the
+/// RM-08 off (PC15), and the stock bootloader, which 'U' jumps to with no reset (`rm08_boot::jump_into_bootloader`),
+/// doesn't feed it. A timer in its place ran out at start-up on the radio, not explained yet.
+pub const WATCHDOG: bool = false;
 /// The cable log (TERM-28, bench builds) has a port all the same: USB's console pipe, which is the RM-08's cable
 /// (`tasks::link`). A fault's report still goes nowhere (it writes the UART straight, and UART4 is the mic's).
 pub const CABLE_LOG: bool = true;
@@ -250,8 +249,6 @@ pub fn before_ram() {
 
 /// Everything else the image needs, before any task runs.
 pub fn init() {
-    // A 'U' over USB asked for the stock bootloader before the reset that got here: it starts now (no return).
-    crate::tasks::link::bootloader_if_asked();
     clock::init();
     time::init();
     gpio::jtag_off();

@@ -221,28 +221,9 @@ pub(super) fn picker(app: &mut App, lcd: &mut impl Panel, sel: u8) {
     if !app.dirty(14, Mix::new().n(sel as u32).get()) {
         return;
     }
-    let (x, y, wd) = (40, 84, 160);
-    let _box = w::over_screen(); // over the list or the pass
-    ferrite_ui::canvas::banded(lcd, x, y, wd, 150, BG, |lcd| {
-        lcd.fill_r(x, y, wd, 150, 6, SURFACE);
-        lcd.frame_r(x, y, wd, 150, 6, LINE);
-        lcd.text4_rows(x + 7, y + 20, b"Alarm before it rises", &UI_12B, TEXT, SURFACE, y + 4, y + 24);
-        for (i, &m) in LEADS.iter().enumerate() {
-            let ry = y + 28 + i as i32 * 23;
-            let on = i as u8 == sel;
-            let bg = if on { FOCUS } else { SURFACE };
-            lcd.fill(x + 6, ry, wd - 12, 21, bg);
-            if on {
-                lcd.fill(x + 6, ry, 3, 21, BLUE);
-            }
-            let mut t = Buf::<12>::new();
-            if m == 0 {
-                t.set(b"Off");
-            } else {
-                let _ = uwrite!(t, "{} min", m);
-            }
-            lcd.text4(x + 16, ry + 15, t.as_bytes(), &UI_12B, if on { TEXT } else { SUB }, bg);
-        }
+    crate::screens::lists::pick_box(lcd, (40, 84, 160), &UI_12B, b"Alarm before it rises", sel, LEADS.len(), &mut |i, t| match LEADS[i] {
+        0 => t.set(b"Off"),
+        m => _ = uwrite!(t, "{} min", m),
     });
 }
 

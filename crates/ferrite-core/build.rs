@@ -28,7 +28,10 @@ fn main() {
     let sha = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_else(|| "unknown".into());
     // --no-optional-locks: git status otherwise refreshes the index, which (watched below) rebuilt everything
     // after ferrite-core on every build
-    let dirty = git(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    // The size log (tools/sizelog.py) isn't a change: on main an image's build adds its line there, and the next
+    // image of the same commit was stamped "+" (tools/mkffw.sh then refused the pair).
+    let dirty = git(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--", ":/", ":(top,exclude)tools/size-history.tsv"])
+        .is_some_and(|s| !s.is_empty());
     println!("cargo:rustc-env=FERRITE_BUILD={sha}{}", if dirty { "+" } else { "" });
     // Rebuild when HEAD moves or the index changes (a commit, a checkout, a staged edit).
     if let Some(dir) = git(&["rev-parse", "--git-dir"]) {

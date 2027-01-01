@@ -131,6 +131,7 @@ fn one_zone_per_channel_in_number_order() {
 /// The home channel is one channel number in the settings, separate from a zone's priority channels: hold 0
 /// goes to it, not to a priority channel (CHAN-17, CHAN-21).
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites (no home-channel shortcut)"]
 fn home_channel_is_one_number_apart_from_priority() {
     let mut r = Radio::new();
     let out = term(&mut r, ":home 3");

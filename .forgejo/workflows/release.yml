@@ -3,12 +3,17 @@ name: release
 # push. Everything runs here, the sim UI tests too (no Xeon to share them with): slower, but complete. Two files go
 # out: the user build (tx) as one update file, ferrite-VERSION.ffw (decision 335: the image and its SPI parts, signed
 # inside), Ferrite XL's as ferrite-xl-VERSION.ffw (UPD-37), Console's backup reader and its restorer (Back to stock
-# without Ferrite), with the build report.
+# without Ferrite), with the build report and settings.json (LINK-85: the settings records described for Pocket).
 # The receive-only and tx-bench images aren't built here (tx-bench is for local bench work only).
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      coverage: # off for a release (ferrite#895): the host tests take several times longer under it
+        description: "Measure code coverage (much slower)"
+        type: boolean
+        default: false
 
 # One at a time: a second release waits for the first rather than sharing the worker.
 concurrency:
@@ -23,6 +28,7 @@ jobs:
     timeout-minutes: 240
     env:
       CARGO_TERM_COLOR: never
+      COVERAGE: ${{ github.event.inputs.coverage == 'true' && '1' || '' }}
     steps:
       - uses: https://code.forgejo.org/actions/checkout@v4
 
@@ -38,39 +44,71 @@ jobs:
           curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install # reads rust-toolchain.toml
-          "$HOME/.cargo/bin/cargo" install -q --locked cargo-llvm-cov # the build report's coverage
+          if [ -n "$COVERAGE" ]; then "$HOME/.cargo/bin/cargo" install -q --locked cargo-llvm-cov; fi
           # nextest runs the test binaries in parallel: the covered host tests 233 -> 29 s on the Mac (Nov 11, 2026)
           curl -LsSf https://get.nexte.st/0.9.151/linux | tar zxf - -C "$HOME/.cargo/bin"
 
       - name: Host tests
         run: |
-          # Run once, under coverage: the build report counts these logs and reports this run's coverage. The store's
-          # power-cut and chip-gone tests run about 40 times slower instrumented (11 s plain, over 7 min covered), so
-          # they're skipped here and run plainly in the bench build below (store coverage 96.7 -> 92.7 %).
+          # The build report counts these logs. Code coverage only when a run by hand asks for it (ferrite#895).
+          # Under it the store's power-cut and chip-gone tests run about 40 times slower, so they're skipped there
+          # and run plainly in the bench build below (store coverage 96.7 -> 92.7 %).
+          set -o pipefail # a failed test stops the job, not only tee's end
           mkdir -p target/ci
-          cargo llvm-cov nextest --no-report -E 'not (test(chip_gone) | test(power_cut))' 2>&1 | tee target/ci/host-tests.log
-          cargo llvm-cov nextest --no-report -p uradio-bus -p bk4829 -p si4732 -p st7789 -p w25q -p keypad -p nmea \
-            --all-features 2>&1 | tee target/ci/driver-tests.log
-          cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench
+          t=tools/ci-time.sh # each part's seconds: target/ci/step-times.txt, in the run's download
+          # The simulator's long suites (ferrite#895) run once, on the build that ships. The bench build adds terminal
+          # commands and one settings row (Cable log, 0 9 9 4): its own run keeps the tests that draw every screen
+          # (repaint's, `screens::cov`) and that row's, and leaves these out. Under coverage they would take several
+          # times longer, so there it's the other way round: the bench build runs them all.
+          long='binary(sweep) | binary(keymap) | binary(monkey) | (binary(repaint) & test(random_walk))'
+          drivers="-p uradio-bus -p bk4829 -p si4732 -p st7789 -p w25q -p keypad -p nmea --all-features"
+          if [ -n "$COVERAGE" ]; then
+            $t host-tests-coverage cargo llvm-cov nextest --no-report -E "not (test(chip_gone) | test(power_cut) | $long)" 2>&1 | tee target/ci/host-tests.log
+            $t driver-tests-coverage cargo llvm-cov nextest --no-report $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t bench-tests cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench
+          else
+            $t host-tests cargo nextest run 2>&1 | tee target/ci/host-tests.log
+            $t driver-tests cargo nextest run $drivers 2>&1 | tee target/ci/driver-tests.log
+            $t bench-tests cargo nextest run --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -E "not ($long)"
+          fi
+          # the RM-08's own build of the same tests, in its own target folder (one folder would build both in turn)
+          rm08="--features ferrite-core/radio-rm08,ferrite-ui/radio-rm08,ferrite-app/radio-rm08,ferrite-sim/radio-rm08 --target-dir target/rm08"
+          $t rm08-tests cargo nextest run -p ferrite-core -p ferrite-ui -p ferrite-app -p ferrite-sim $rm08 -E "not ($long)"
           # the reader's and restorer's built-in fonts and logo (BACKUP-13.2)
-          cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin
+          $t font-tests cargo nextest run -p ferrite-ui --features name-fonts,logo-builtin
           # the update file's installer checks (UPD-20 - UPD-24)
           python3 -m unittest tools/test_ffw.py
           # the 948 KB Ferrite image limit (ferrite#523)
           python3 -m unittest discover -s tools/tests -p test_size_limit.py
       - name: Lints
         run: |
-          cargo clippy -q --all-targets -- -D warnings
-          cargo clippy -q --all-targets --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -- -D warnings
-          cargo fw-clippy -q -- -D warnings
-          cargo fw-clippy -q --features tx -- -D warnings
-          cargo fw-clippy -q --features tx-bench -- -D warnings
-          cargo fw-clippy -q --features bench -- -D warnings
+          t=tools/ci-time.sh
+          $t clippy cargo clippy -q --all-targets -- -D warnings
+          $t clippy-bench cargo clippy -q --all-targets --features ferrite-app/bench,ferrite-radio/bench,ferrite-sim/bench -- -D warnings
+          $t fw-clippy cargo fw-clippy -q -- -D warnings
+          $t fw-clippy-tx cargo fw-clippy -q --features tx -- -D warnings
+          $t fw-clippy-tx-bench cargo fw-clippy -q --features tx-bench -- -D warnings
+          $t fw-clippy-bench cargo fw-clippy -q --features bench -- -D warnings
+          $t fw-clippy-rm08 cargo fw-clippy -q --no-default-features --features tx,radio-rm08,sat-predict,line-cmds -- -D warnings
+          $t fw-clippy-rm08-reader cargo fw-reader-clippy -q --features radio-rm08 -- -D warnings
+          $t fw-clippy-rm08-restorer cargo fw-restorer-clippy -q --features radio-rm08 -- -D warnings
           python3 tools/thirdparty.py --check # the release's licence notices match what the image links
       - name: Sim UI tests
         run: |
-          python3 tools/uitest.py --sim auto -j "$(nproc)" --results target/ci-ui
-          python3 tools/uitest.py --sim auto --radio rt950xl -j "$(nproc)" --results target/ci-ui-xl # Ferrite XL's
+          # Both radios' at once, and more simulators than cores: the tests mostly wait on the radio's timers, so on 8
+          # cores the two took 208 s this way against about 590 s in turn (ferrite#895). Either one failing fails the step.
+          j=$(($(nproc) * 3 / 2))
+          tools/ci-time.sh ui-tests python3 tools/uitest.py --sim auto -j "$j" --results target/ci-ui > target/ci/ui.log 2>&1 &
+          std=$!
+          tools/ci-time.sh ui-tests-xl python3 tools/uitest.py --sim auto --radio rt950xl -j "$j" --results target/ci-ui-xl > target/ci/ui-xl.log 2>&1 & # Ferrite XL's
+          xl=$!
+          bad=0
+          wait $std || bad=1
+          wait $xl || bad=1
+          # the RM-08's after them, not beside: three sets at once would starve the simulators' timers
+          tools/ci-time.sh ui-tests-rm08 python3 tools/uitest.py --sim auto --radio rm08 -j "$j" --results target/ci-ui-rm08 > target/ci/ui-rm08.log 2>&1 || bad=1
+          cat target/ci/ui.log target/ci/ui-xl.log target/ci/ui-rm08.log
+          exit $bad
 
       # Every run, by hand too, keeps target/out as a download on the run's page: the update file, the reader image,
       # SHA256SUMS, their signatures and the build report.
@@ -81,27 +119,37 @@ jobs:
         env:
           FERRITE_OFFICIAL: ${{ github.event_name == 'release' && '1' || '' }}
         run: |
-          tools/mkbtf.sh tx
+          # One file for both radios (UPD-32): the RT-950 Pro's transmit build and the RM-08's
+          RM08=tx tools/ci-time.sh image tools/mkffw.sh
           # the release's image must say so (the build report reads the same marker)
           if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-tx.bin; then
             echo "not an official build: FERRITE_OFFICIAL didn't reach the firmware"; exit 1
           fi
+          if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-rm08-tx.bin; then
+            echo "not an official build: FERRITE_OFFICIAL didn't reach the RM-08's firmware"; exit 1
+          fi
           # UPD-37: Ferrite XL, the RT-950 Pro in 16 px text, its own update file (a format 2 file whose entry says
           # "ui": "xl"), released beside the standard one
-          tools/mkbtf.sh tx xl
+          tools/ci-time.sh image-xl tools/mkbtf.sh tx xl
           if [ "$FERRITE_OFFICIAL" = 1 ] && grep -q "Unofficial" target/ferrite-xl-tx.bin; then
             echo "not an official build: FERRITE_OFFICIAL didn't reach the XL firmware"; exit 1
           fi
-          tools/mkbtf.sh reader
-          tools/mkbtf.sh restorer # Back to stock without Ferrite running (BACKUP-13)
+          tools/ci-time.sh image-reader tools/mkbtf.sh reader
+          tools/ci-time.sh image-restorer tools/mkbtf.sh restorer # Back to stock without Ferrite running (BACKUP-13)
+          tools/ci-time.sh image-rm08-reader tools/mkbinx.sh reader # the RM-08's two (BACKUP-16)
+          tools/ci-time.sh image-rm08-restorer tools/mkbinx.sh restorer
           # The release tag without a leading v (v0.9 -> ferrite-0.9.btf); a run by hand uses the commit.
           tag="${{ github.event.release.tag_name }}"
           ver="${tag#v}"
           mkdir -p target/out
-          # the .btf goes inside the .ffw (anyone with another flasher can unzip it)
-          cp target/ferrite-tx.ffw "target/out/ferrite-${ver:-$(git rev-parse --short HEAD)}.ffw"
+          # the .btf and the .binX go inside the .ffw (anyone with another flasher can unzip it)
+          cp target/ferrite-all-tx.ffw "target/out/ferrite-${ver:-$(git rev-parse --short HEAD)}.ffw"
           cp target/ferrite-xl-tx.ffw "target/out/ferrite-xl-${ver:-$(git rev-parse --short HEAD)}.ffw"
-          cp target/ferrite-reader.btf target/ferrite-restorer.btf target/out/
+          cp target/ferrite-reader.btf target/ferrite-restorer.btf target/ferrite-rm08-reader.binX target/ferrite-rm08-restorer.binX target/out/
+          # LINK-85: both radios' settings records described for Ferrite Pocket, always named settings.json (Pocket
+          # fetches releases/download/<tag>/settings.json)
+          tools/ci-time.sh settings-json tools/mksettings.sh
+          cp target/settings.json target/out/
       # Signed with minisign once the MINISIGN_KEY secret is set (the secret key file's contents, made without a
       # password: minisign -G -W; the public key ships in Console): the .ffw's manifest (its signature goes inside, as
       # manifest.minisig, UPD-21), then the reader image and SHA256SUMS (a .minisig beside each). SHA256SUMS is made
@@ -114,7 +162,7 @@ jobs:
           apt-get install -y -q --no-install-recommends minisign # also the build report's check
           if [ -z "$MINISIGN_KEY" ]; then
             echo "no MINISIGN_KEY secret: not signed"
-            (cd target/out && sha256sum *.ffw *.btf > SHA256SUMS)
+            (cd target/out && sha256sum *.ffw *.btf *.binX settings.json > SHA256SUMS)
             exit 0
           fi
           # The key file from the secret, whole or only its base64 line, wrapped or not (tools/minisign-key.sh;
@@ -130,13 +178,13 @@ jobs:
             rm manifest.json manifest.json.minisig
             python3 ../../tools/ffw.py check "$f" # the installers' check: the release key, every hash
           done
-          sha256sum *.ffw *.btf > SHA256SUMS
-          minisign -S -s "$key" -t "$comment" -m *.btf SHA256SUMS
+          sha256sum *.ffw *.btf *.binX settings.json > SHA256SUMS
+          minisign -S -s "$key" -t "$comment" -m *.btf *.binX SHA256SUMS
           rm "$key"
           # Each signature checked against the public key in the repo (the one Console carries): a wrong secret fails here.
-          for f in *.btf SHA256SUMS; do minisign -Vqm "$f" -p ../../minisign.pub; done
+          for f in *.btf *.binX SHA256SUMS; do minisign -Vqm "$f" -p ../../minisign.pub; done
           echo "signed: $(ls *.ffw *.minisig | tr '\n' ' ')"
-      # Only reads what the steps above made (the tests' logs and coverage, the UI results, the image and its
+      # Only reads what the steps above made (the tests' logs, coverage if asked for, the UI results, the image and its
       # signature): nothing is built or run again.
       - name: Build report
         run: |
@@ -144,13 +192,18 @@ jobs:
           xlui=$(ls -t target/ci-ui-xl/*/ui/results.json | head -1)
           sig=$(ls target/out/ferrite-*.ffw 2>/dev/null | grep -v /ferrite-xl- | head -1) # the standard file's
           xlsig=$(ls target/out/ferrite-xl-*.ffw 2>/dev/null | head -1)
-          # the standard and XL builds side by side (ferrite#674); the RM-08 (--rm08) stays out until it ships
-          python3 tools/buildreport.py tx --no-build --ui "$ui" --xl-ui "$xlui" ${sig:+--sig "$sig"} ${xlsig:+--xl-sig "$xlsig"} \
-            --from-logs target/ci/host-tests.log target/ci/driver-tests.log
+          rmui=$(ls -t target/ci-ui-rm08/*/ui/results.json | head -1)
+          # the standard, XL and RM-08 builds side by side (ferrite#674)
+          python3 tools/buildreport.py tx --no-build --ui "$ui" --xl-ui "$xlui" --rm08 --rm08-ui "$rmui" ${sig:+--sig "$sig"} ${xlsig:+--xl-sig "$xlsig"} \
+            --from-logs target/ci/host-tests.log target/ci/driver-tests.log $([ -n "$COVERAGE" ] || echo --no-coverage)
           # Only the tx build ships, so the report drops the build from its name.
           cp target/build-report-tx.html target/out/build-report.html
           cp target/build-report-tx.json target/out/build-report.json
           cp THIRD-PARTY-LICENSES.md target/out/
+          cp target/ci/step-times.txt target/out/ # the run's download only, never on the release
+      - name: Where the time went
+        if: always()
+        run: cat target/ci/step-times.txt || true
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: ferrite-images.zip # the download is a zip; Forgejo names the file after this
@@ -164,7 +217,7 @@ jobs:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}/releases/${{ github.event.release.id }}/assets
         run: |
           cd target/out
-          for f in *.ffw *.btf *.minisig SHA256SUMS build-report.html THIRD-PARTY-LICENSES.md; do # build-report.json: the run's download only
+          for f in *.ffw *.btf *.binX *.minisig SHA256SUMS settings.json build-report.html THIRD-PARTY-LICENSES.md; do # build-report.json: the run's download only
             curl -sSf -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API?name=$f" > /dev/null
             echo "attached $f"
           done

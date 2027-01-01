@@ -1,5 +1,4 @@
-//! [`Home`]'s drawing on the RM-08 (`ui-rm08`): its landscape rows ([`land`]) and, while moving, the drive view
-//! (0 7 3 5, [`drive`]). Low Power Mode's home is the shared one (lowpower.rs). The keys are the same as on
+//! [`Home`]'s drawing on the RM-08 (`ui-rm08`): its landscape rows ([`land`]). Low Power Mode's home is the shared one (lowpower.rs). The keys are the same as on
 //! every UI (`mod.rs`).
 
 use crate::screens::home::*;
@@ -7,9 +6,6 @@ use crate::screens::home::*;
 /// The landscape rows (the watch layout), the single and activity layouts' landscape drawing, C's strip.
 #[path = "home/land.rs"]
 pub(crate) mod land;
-/// The drive view (0 7 3 5): home drawn for driving.
-#[path = "home/drive.rs"]
-pub(crate) mod drive;
 
 /// Where slot `s` is drawn when `active` is the active one (y, height): A's or B's row, or C's strip under the hint
 /// bar (C is the data receiver here, never a row). (The contract's tests' item.)
@@ -32,21 +28,14 @@ pub(crate) fn hint_strip(app: &mut App, lcd: &mut impl Panel, cx: &Cx<impl Chann
 
 /// [`Home`]'s drawing, on the panel or in a band.
 pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
-    if app.home_layout() == crate::lpm::HOME_LOW_POWER {
+    if app.low_power() {
         return crate::screens::lowpower::render(app, lcd, cx); // PWR-24.7
-    }
-    if app.drive_view() {
-        return drive::render(app, lcd, cx); // 0 7 3 5: the drive view, while moving
     }
     land::render(app, lcd, cx)
 }
 
-/// After a popup closes over home: the rows under it drawn again (or the drive view's), as the cards do on the
-/// portrait UIs.
+/// After a popup closes over home: the rows under it drawn again, as the cards do on the portrait UIs.
 pub(crate) fn uncover(app: &mut App, _lcd: &mut impl Panel, (_x, y, _bw, bh): (i32, i32, i32, i32)) -> bool {
-    if app.drive_view() {
-        return drive::uncover(app); // 0 7 3 5's drive view
-    }
     land::uncover(app, (y, bh))
 }
 

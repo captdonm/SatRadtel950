@@ -73,13 +73,13 @@ def every_group_fits_and_names_its_path(t):
 
 @test("MENU-3", "MENU-5", pages=("Group",))
 def third_level_and_no_deeper(t):
-    """A group's third level (0 1 6, Scan's Advanced) opens by its digit; a digit inside it selects, never opens."""
-    u = t.keys("OK 0 1 6")
-    t.eq(u.id, "Group", "MENU 0 1 6")
-    t.check(u["help"]["args"][0].startswith("MENU 0 1 6 "), "its rows are MENU 0 1 6 N", u["help"])
+    """A group's third level (0 1 7, Scan's Advanced) opens by its digit; a digit inside it selects, never opens."""
+    u = t.keys("OK 0 1 7")
+    t.eq(u.id, "Group", "MENU 0 1 7")
+    t.check(u["help"]["args"][0].startswith("MENU 0 1 7 "), "its rows are MENU 0 1 7 N", u["help"])
     u = t.keys("3")
     t.eq(u.id, "Group", "a digit on a third-level row")
-    t.eq(u["help"]["args"][0], "MENU 0 1 6 3", "selects row 3 (no fourth level)")
+    t.eq(u["help"]["args"][0], "MENU 0 1 7 3", "selects row 3 (no fourth level)")
 
 
 @test("MENU-5", "MENU-6", pages=("More", "Group", "Home", "Quick"))
@@ -108,6 +108,8 @@ def row_names_match_the_settings_table(t):
     """The group rows for settings carry the same name `get` gives for their number (one table)."""
     checked = 0
     for path in ("0 7 1 1", "0 7 2", "0 6 1", "0 6 4", "0 6 5", "0 8 3 1", "0 8 3 2", "0 7 7 1"):
+        if path == "0 7 7 1" and not jobs.has("battery_save", t.radio):
+            continue  # Power saving is greyed as a whole there (PWR-24.1.1)
         name, value, nd = t.get_full(path)
         t.home()
         u = t.keys("OK " + path)

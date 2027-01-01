@@ -138,8 +138,6 @@ mod boot;
 
 // ---- what the board file names `crate::tasks::link` ----
 
-pub use boot::bootloader_if_asked;
-
 /// Off the bus now (the power-off, `board::PowerHold`, and the bootloader), the pipe dropped: if the radio is still
 /// running after it (the `off` command with the power held through), the next call starts the block again and a
 /// host can reconnect.

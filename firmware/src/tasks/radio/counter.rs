@@ -12,16 +12,16 @@ impl Radio {
             }
         }
         if let Some(c) = self.counter.take() {
-            if c.held {
+            if c.both {
                 let mut s = Steps::default();
-                let _ = self.path.set_both(false, &mut s);
+                let _ = self.path.hold_both(Hold::Counter, false, &mut s);
                 self.run(&s).await;
             }
         }
         self.tuned = [None; 2]; // the counter, or the engines afterwards, tune them again
         let first = (0..2u8).find(|&n| self.has(n)).unwrap_or(0);
         let both = self.has(0) && self.has(1);
-        self.counter = on.then_some(Counter { both, held: false, chip: first, since: 0, last: None, pair: Default::default(), tone: Default::default() });
+        self.counter = on.then_some(Counter { both, chip: first, since: 0, last: None, pair: Default::default(), tone: Default::default() });
         self.live.mode = if on { ModeLive::Probe { freq: 0, rssi: -127, tone: 0 } } else { ModeLive::Off };
         speaker(false);
         log(b"counter ", on as u32);
@@ -41,12 +41,10 @@ impl Radio {
                 self.tune_chip(0, Some((COUNTER_SLOT, COUNTER_TUNE[0]))).await;
                 self.tune_chip(1, Some((COUNTER_SLOT, COUNTER_TUNE[1]))).await;
                 self.select_rx(COUNTER_TUNE[0], Cause::Auto).await;
-                let was = self.path.both();
                 let mut s = Steps::default();
-                let ok = self.path.rx_now() == Rx::Bk(Sel::rx(COUNTER_TUNE[0])) && self.path.set_both(true, &mut s).is_ok();
+                let ok = self.path.rx_now() == Rx::Bk(Sel::rx(COUNTER_TUNE[0])) && self.path.hold_both(Hold::Counter, true, &mut s).is_ok();
                 self.run(&s).await;
                 if ok {
-                    c.held |= !was;
                     for n in 0..2u8 {
                         self.chip(n).freq_scan(true);
                     }
@@ -73,7 +71,8 @@ impl Radio {
                 }
             }
             let got = c.pair.shown(now);
-            self.counter_shows(&mut c, got, now).await;
+            let fresh = c.pair.fresh(now);
+            self.counter_shows(&mut c, got, fresh, now).await;
             self.counter = Some(c);
             return;
         }
@@ -97,7 +96,7 @@ impl Radio {
                     if let Some(freq) = c.last.and_then(|l| tonegen::counter_agree(l, got)) {
                         log(b"counter khz ", freq / 100);
                         c.since = now; // TSRCH-10.3: only a kept reading holds the turn
-                        self.counter_shows(&mut c, Some((freq, rssi)), now).await;
+                        self.counter_shows(&mut c, Some((freq, rssi)), true, now).await;
                     }
                     c.last = Some(got);
                 }
@@ -106,7 +105,7 @@ impl Radio {
                 }
             } else if now.wrapping_sub(c.since) > COUNTER_TURN_MS {
                 bk.freq_scan(false);
-                self.counter_shows(&mut c, None, now).await;
+                self.counter_shows(&mut c, None, false, now).await;
                 let other = 1 - n;
                 if self.has(other) {
                     self.tune_chip(n, None).await;
@@ -120,14 +119,14 @@ impl Radio {
 
     /// What the counter shows (the strongest reading, or nothing) goes to the screen with its tone; a carrier whose
     /// tone isn't known yet starts a look (TSRCH-18): both chips stop counting and its chip tunes to the channel.
-    /// The band receive selects stay as the counter set them (never the relay, SAFE-20).
-    async fn counter_shows(&mut self, c: &mut Counter, got: Option<(Freq10, i16)>, now: u32) {
+    /// The band receive selects stay as the counter set them (never the relay, SAFE-20). `fresh`: counted on this tick.
+    async fn counter_shows(&mut self, c: &mut Counter, got: Option<(Freq10, i16)>, fresh: bool, now: u32) {
         let Some((freq, rssi)) = got else {
             c.tone.quiet(now);
             self.live.mode = ModeLive::Probe { freq: 0, rssi: -127, tone: 0 };
             return;
         };
-        if let Some(l) = c.tone.counted(freq, rssi, now) {
+        if let Some(l) = c.tone.counted(freq, rssi, fresh, now) {
             for n in 0..2u8 {
                 if self.has(n) {
                     self.chip(n).freq_scan(false);
@@ -149,7 +148,7 @@ impl Radio {
         let (open, word) = self.tone_read(l.chip, &mut c.tone.search);
         if c.tone.step(open, word, now) {
             log(b"counter tone ", c.tone.tone(l.raw) as u32);
-            c.pair.touch(l.chip, now);
+            c.pair.touch(l.chip, c.tone.there().unwrap_or(now)); // (unkeyed during the look: on screen from then)
             (c.since, c.last) = (now, None);
             self.tuned = [None; 2]; // both set up to count again on the next tick
         }

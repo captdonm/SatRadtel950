@@ -72,7 +72,7 @@ FONT_LIST = [  # name, file, px, chars, tabular, use
     ("ui_16b", BOLD, 16, TEXT, False, "RM-08: home's status bar, the VFO's second line, the C strip"),
     # The RM-08's text roles (ferrite-ui fonts.rs): BODY ui_16, BODY_B ui_16b, MENU ui_18b, TITLE ui_20b. Its text is
     # never under 16 px, so the RT-950's 12, 14 and 15 px role fonts are not in its image.
-    ("ui_20b", BOLD, 20, TEXT, False, "RM-08: TITLE, headings (setup pages, alerts, popups), the drive view's lines"),
+    ("ui_20b", BOLD, 20, TEXT, False, "RM-08: TITLE, headings (setup pages, alerts, popups)"),
 ]
 # The big fonts, run-length encoded (as the logo; font4.rs decodes a glyph's rows in turn): 6.2 KB smaller. The 12
 # and 15 px fonts stay plain: their glyphs are mostly literal pixels and would grow (size review, Oct 20, 2026).

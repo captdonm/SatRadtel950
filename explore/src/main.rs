@@ -39,15 +39,12 @@ mod restart {
     pub fn fault(_pc: Option<u32>) -> bool {
         false
     }
-    pub fn settled() {}
     #[allow(dead_code)]
     pub fn by_hand() {}
 }
 /// The firmware's USB link isn't this image's (no USB here): the board file's hooks into it do nothing.
 mod tasks {
     pub mod link {
-        /// No 'U' over USB here: the bootloader is entered by holding EXIT (`exits`).
-        pub fn bootloader_if_asked() {}
         /// USB is never turned on here.
         pub fn usb_off() {}
         /// Never enabled here (the board's `LINK_IRQ`).
@@ -64,6 +61,11 @@ mod tasks {
 #[allow(dead_code)]
 #[path = "../../firmware/src/board/rm08_boot.rs"]
 mod boot;
+/// The firmware's RF state, which the board file's audio gate reads: nothing keys here, so always 0.
+mod chan {
+    pub static RF_STATE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+    pub const RF_BUSY_KEYED: u8 = 1;
+}
 #[allow(dead_code)]
 #[path = "../../firmware/src/bus.rs"]
 mod bus;

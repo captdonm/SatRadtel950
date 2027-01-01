@@ -23,6 +23,9 @@ fn disp_15_8_off_by_default() {
 /// at Never; a key brings full brightness back and only wakes, as from dark; the keypad light goes out with it.
 #[test]
 fn disp_15_8_dims_and_wakes() {
+    if ferrite_core::model::NO_DIMMING {
+        return; // DISP-16: the RM-08's light never dims
+    }
     let mut t = ready();
     t.app.set.dim = true;
     t.app.set.keypad_light = 1; // with the screen
@@ -50,6 +53,9 @@ fn disp_15_8_dims_and_wakes() {
 /// DISP-15.9: Dark after (0 7 4 7) takes a dimmed screen dark that much later; a key wakes it to full brightness.
 #[test]
 fn disp_15_9_dark_after() {
+    if ferrite_core::model::NO_DIMMING {
+        return; // DISP-16: the RM-08's light never dims
+    }
     let mut t = ready();
     t.app.set.dim = true;
     t.app.set.dim_off = 1; // 1 min
@@ -68,6 +74,9 @@ fn disp_15_9_dark_after() {
 /// DISP-15.8: a dimmed screen doesn't hold the core's speed: the input reason ends as it does when dark (PWR-26.1).
 #[test]
 fn disp_15_8_dimmed_never_holds_the_clock() {
+    if ferrite_core::model::NO_DIMMING {
+        return; // DISP-16: the RM-08's light never dims
+    }
     let mut t = ready();
     t.app.set.dim = true;
     t.wait(16_000);
@@ -79,6 +88,9 @@ fn disp_15_8_dimmed_never_holds_the_clock() {
 /// DISP-15.8: a dimmed screen gets the LED heartbeat as a dark one does; full brightness stops it.
 #[test]
 fn disp_15_8_dimmed_heartbeat() {
+    if ferrite_core::model::NO_DIMMING {
+        return; // DISP-16: the RM-08's light never dims
+    }
     let mut t = ready();
     t.app.set.dim = true;
     let dev = Device { battery_pct: 90, ..Device::default() };
@@ -98,4 +110,21 @@ fn disp_15_8_dimmed_heartbeat() {
     t.tap(Key::Exit);
     assert!(!t.app.dimmed());
     assert_eq!(beats(&mut t), 0, "woken: none again");
+}
+
+/// DISP-15.8 on the RM-08 (`NO_DIMMING`): Dim and Dark after are greyed, and with Dim on all the same (a setup moved
+/// from an RT-950 Pro) the screen goes dark when its time runs out: it stayed at full brightness for good.
+#[test]
+fn disp_15_8_no_dimming_goes_dark() {
+    if !ferrite_core::model::NO_DIMMING {
+        return;
+    }
+    let mut t = ready();
+    t.app.set.dim = true;
+    t.wait(16_000);
+    assert!(t.app.dark() && !t.app.dimmed());
+    assert_eq!(t.app.backlight_duty(), 0);
+    for p in [[7, 4, 6], [7, 4, 7]] {
+        assert_eq!(crate::screens::groups::greyed_on_menu(&t.app, &p), Some("full only"), "{p:?}");
+    }
 }

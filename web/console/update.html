@@ -102,7 +102,7 @@ async function dropPort() {
 }
 // Any Ferrite (0.8.0 or later, storage layout 3) is fine to install over: SpaceOdyssey950 mounts what every Ferrite
 // release since 0.8.0 left in flash (ferrite-store's upgrade test) and reads a newer, longer settings record's front.
-const BASE = "0.9.19", LAYOUT = 3;
+const BASE = "0.9.21", LAYOUT = 3;
 const vnum = (v) => String(v || "").replace(/^v/, "").split(/[ +-]/)[0].split(".").map((n) => parseInt(n, 10) || 0);
 const vcmp = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const CONSOLE_WAY = "Install it once with Ferrite Console: download this release's .ffw (the Download link in Step 2's list), open Ferrite Console "

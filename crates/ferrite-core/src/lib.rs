@@ -57,6 +57,7 @@ pub mod mic;
 pub mod model;
 pub mod msg;
 pub mod name;
+pub mod bootpic;
 pub mod part;
 pub mod pagerrx;
 pub mod path;
@@ -101,6 +102,7 @@ pub mod txsuite;
 pub mod txtest;
 pub mod uid;
 pub mod vox;
+pub mod wakehush;
 pub mod watch;
 pub mod xb;
 
@@ -112,7 +114,29 @@ pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// still knows the radio for backups.
 pub const EDITION: &str = "W8CPT-SpaceOdyssey950";
 /// Its release: one up for every release W8CPT publishes (R1, R2, ...), whatever Ferrite it is built on.
-pub const RELEASE: &str = "R22";
+pub const RELEASE: &str = "R23";
+/// What the version marker starts with ([`VERSION_MARK`]).
+pub const VERSION_MARK_HEAD: &[u8; 16] = b"FERRITE-VERSION:";
+
+/// The version where a program can read it from an image (ferrite#518): [`VERSION_MARK_HEAD`], [`VERSION`], then NULs
+/// (one at least). The firmware, the reader and the restorer each keep one at image offset 0x7C0, before the
+/// bootloader's model tag (their `memory.x`). Console reads it instead of looking for a `vN.N.N` among the code and
+/// the strings, where code can read as a version by chance (console#202).
+pub const VERSION_MARK: [u8; 32] = {
+    let mut m = [0; 32];
+    let (h, v) = (VERSION_MARK_HEAD, VERSION.as_bytes());
+    assert!(h.len() + v.len() < m.len(), "the version marker: the version and its NUL don't fit");
+    let mut i = 0;
+    while i < h.len() {
+        m[i] = h[i];
+        i += 1;
+    }
+    while i < h.len() + v.len() {
+        m[i] = v[i - h.len()];
+        i += 1;
+    }
+    m
+};
 
 /// The build (SELF-5): the git commit, short, "+" when built from uncommitted changes (build.rs).
 pub const BUILD: &str = env!("FERRITE_BUILD");
@@ -135,6 +159,16 @@ pub fn build() -> &'static str {
 #[cfg(test)]
 mod build_tests {
     use core::sync::atomic::Ordering::Relaxed;
+
+    /// ferrite#518: the marker is its head, the version as shown, and NULs to its end (what Console reads).
+    #[test]
+    fn version_mark_holds_the_version() {
+        let m = &super::VERSION_MARK;
+        let text = m.strip_prefix(b"FERRITE-VERSION:").expect("the head");
+        let end = text.iter().position(|&b| b == 0).expect("a NUL after the version");
+        assert_eq!(&text[..end], super::VERSION.as_bytes());
+        assert!(text[end..].iter().all(|&b| b == 0));
+    }
 
     /// SELF-5: the commit, or the fixed ID the screenshot tests set (nothing else in this crate reads it).
     #[test]

@@ -1,7 +1,7 @@
 //! The two ways out, from every page and from the fault path: off (PC15 low) and the stock bootloader.
 use crate::board::{KEY_EXIT, HOLD, KNOB_SW};
 use crate::hal::gpio::Mode;
-use crate::hal::{irq, time, wr};
+use crate::hal::time;
 use crate::screen::Screen;
 use ferrite_explore::pages::{self, View};
 

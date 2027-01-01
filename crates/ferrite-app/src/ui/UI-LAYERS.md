@@ -15,9 +15,9 @@ crates/ferrite-app/src/
   ui/rt950/<screen>_tests.rs     the RT-950's own tests of it (crate::tests's harness)
   ui/rt950/<screen>_cov.rs       the same on screens::cov's harness
   ui/rm08/<screen>.rs            the RM-08's drawing of <screen>
-  ui/rm08/<screen>/*.rs          its submodules (home/land.rs: the landscape rows; home/drive.rs: the drive view)
+  ui/rm08/<screen>/*.rs          its submodules (home/land.rs: the landscape rows)
   ui/rm08/<screen>_tests.rs, <screen>_cov.rs
-  ui/rm08/z_*.rs                 the RM-08's own modules: z_bluetooth.rs (MENU 0 3 9), z_drive.rs (0 7 3 5's row),
+  ui/rm08/z_*.rs                 the RM-08's own modules: z_bluetooth.rs (MENU 0 3 9),
                                  z_link_bt.rs (the Bluetooth device pages)
   ui/rm08/land.rs                the landscape list helpers its drawing shares (built for the RM-08 only)
   ui/<ui>/geometry.rs            each UI's numbers for screens that differ only in numbers (a module per screen)
@@ -72,7 +72,7 @@ const FALLBACK: &[(&str, &[&str])] = &[("rt950", &[]), ("rm08", &["rt950"]), ("r
 Ferrite XL falls back to the RT-950's files only (Alex, Dec 13, 2026): it is the RT-950 Pro's portrait screen, and
 the RM-08's files are landscape layouts. Where XL's 16 px text doesn't fit an RT-950 layout it cuts off (the clip
 check says where) until XL has its own file for that screen; home is the first. The RM-08's landscape-only code
-(`ui/rm08/land.rs`, the drive view, the Bluetooth pages) builds on the RM-08 alone.
+(`ui/rm08/land.rs`, the Bluetooth pages) builds on the RM-08 alone.
 
 ## The per-screen contract
 
@@ -90,7 +90,7 @@ check says where) until XL has its own file for that screen; home is the first. 
   harness. A test of one UI's drawing goes there whole. A shared test whose setup is the same everywhere but whose
   pixel checks differ calls a probe every UI's test file provides (`ui::home::receiving_drawn(&fb)`,
   `ui::home::hint_area(layout)`), or asks the screen's contract (home's `slot_rect`). Never another UI's items, and
-  never `W > H`: what a build has is asked of its features (`cfg!(feature = "drive-view")`).
+  never `W > H`: what a build has is asked of its features (`cfg!(feature = "bt-audio")`).
 - **Texts.** `build.rs` numbers the text pack's texts in reading order, and reads a UI's files right after their
   screen's shared code (`ui/rm08/z_*` last, as the RM-08's own texts), so moving drawing into `ui/` renumbers
   nothing. A text kept in shared code stays where it was; one moved into a UI's file moves to after its screen's

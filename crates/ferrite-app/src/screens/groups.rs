@@ -93,21 +93,6 @@ macro_rules! cable_log {
     };
 }
 
-/// MENU 0 7 3 5: the RM-08's drive view's row, with `drive-view` only.
-#[cfg(feature = "drive-view")]
-macro_rules! drive_row {
-    () => {
-        crate::z_drive::row!()
-    };
-}
-#[cfg(not(feature = "drive-view"))]
-macro_rules! drive_row {
-    () => {
-        // W8CPT-SpaceOdyssey950 (R22): the RT-950's 0 7 3 5 is Speaker boost
-        concat!("Speaker boost|Off|", txtc!("Louder receive audio, 2 dB a step; +6 dB may distort."), "\0")
-    };
-}
-
 /// MENU 0 3 9: the RM-08's Bluetooth group's row in Tools, with its module (`bt-audio`) only.
 #[cfg(feature = "bt-audio")]
 macro_rules! bt_row {
@@ -170,6 +155,7 @@ const G1: Items = items!(
     "Priority check|Every 2 s|", txtc!("Look at the priority channels."),
     "Range presets|4 presets|", txtc!("Named ranges to scan."),
     "Skip list|Empty|", txtc!("Frequencies * skipped in this scan."),
+    "Dual scan|Off|", txtc!("VHF and UHF at once. Pauses Watch; more battery."),
     "Advanced||", txtc!("Pause time, direction, scan inputs, return to."),
 );
 const G2: Items = items!(
@@ -227,11 +213,11 @@ const G6: Items = items!(
 const G7: Items = items!(
     "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
     "Layout|Watch|", txtc!("What home shows."),
-    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband names, speaker boost.", rm08 = "S-meter, power-on message, boot screen, airband 8.33 kHz names, drive view."),
+    "Display|Bars|", txtc!("S-meter, power-on message, boot screen, airband names, speaker boost."),
     "Backlight|15 s|", txtc!("Timeout, brightness, wake, dim."),
     "Sounds|Beep on|", txtc!("Key beep, volume, alert tones."),
     "LEDs|RX, TX, heartbeat|", txtc!("And a flash while the screen is dark."),
-    "Power saving|Level 1|", txtc!("Battery Save, Low Power Mode.", rm08 = "Low Power Mode, by the supply's voltage."),
+    "Power saving|Level 1|", txtc!("Battery Save, Low Power Mode.", rm08 = "None here: it runs on its supply."),
     "Auto power off|Off|", txtc!("Off after a time without key or signal."),
     "Menu timeout|30 s|", txtc!("An idle menu returns home."),
 );
@@ -263,7 +249,7 @@ const SHORT: [&str; 9] = ["Scan", "Channels", "Tools", "Decoders", "APRS", "GPS"
 
 /// The third-level lists, by group and item.
 pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as usize] = [
-    ((1, 6), items!(
+    ((1, 7), items!(
         "Pause time|1 min|", txtc!("# on home pauses watch this long."),
         "Direction|Up|", txtc!("Scan up or down."),
         "Scan inputs|Off|", txtc!("Also a channel's TX frequency."),
@@ -331,15 +317,16 @@ pub(crate) const SUBS: [((u8, u8), Items); 24 + cfg!(feature = "bt-audio") as us
     // DISP-18.2: the Colour theme's colour beside the theme
     ((7, 1), items!(
         "Theme|Dark|", txtc!("Dark, daylight, night red, cyberpunk or colour."),
-        "Colour|Terminal|", txtc!("The Colour theme's colour: Terminal green, Amber, Teal, Ice, Purple, Pink or White."),
+        "Colour|Phosphor|", txtc!("The Colour theme's colour: Phosphor green, Amber, Ice, Neon and six more."),
     )),
     ((7, 3), items!(
         "S-meter|Bars|", txtc!("Bars or dBm."),
         "Power-on text|Callsign|", txtc!("Off, callsign or text."),
-        "Boot screen|Logo|", txtc!("Logo, or the owner card."),
-        // VFO-18.3: at the group's end, so the numbers above keep theirs
+        "Boot screen|Logo|", txtc!("Logo, the owner card, or your picture after the logo."),
+        "Picture time|2.5 s|", txtc!("How long your picture shows; any key skips it."),
         "Airband 8.33|ICAO name|", txtc!("8.33 kHz airband as ICAO name 118.010 or frequency 118.008."),
-        ; drive_row!()
+        // W8CPT-SpaceOdyssey950 (R22): Speaker boost (0 7 3 5 until Ferrite 0.9.20 moved Airband there)
+        "Speaker boost|Off|", txtc!("Louder receive audio, 2 dB a step; +6 dB may distort."),
     )),
     ((7, 4), items!(
         "Timeout|1 min|", txtc!("Backlight off after this."),
@@ -510,8 +497,9 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     match p {
         [4, 5, ..] if !app.set.wx_region() => Some("US/CA only"), // WX-3
         [5, 6, 1] if app.kiss_holds_aprs().is_some() => app.kiss_holds_aprs(), // KISS-10, LINK-83 (0 5 3 stays open)
-        [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY), // Battery Save: the RM-08 has none (13.8 V)
-        [7, 7, 2 | 3] if ferrite_core::model::NO_LPM => Some(crate::NO_BSAVE_WHY), // Low Power Mode: none on the RM-08
+        // Power saving, Battery Save and Low Power Mode: the RM-08 has neither (13.8 V), so its row is greyed too
+        [7, 7] | [7, 7, 1] if crate::NO_BSAVE => Some(crate::NO_BSAVE_WHY),
+        [7, 7, 2 | 3] if ferrite_core::model::NO_LPM => Some(crate::NO_BSAVE_WHY),
         [8, 8, 5] if !app.radio.tx_built => Some("not in this build"), // TX-48
         [8, 8, 5] if ferrite_core::model::DRY_ONLY => Some(DRY_ONLY_WHY), // TX-48: the RM-08 transmits dry only
         [8, 8, 5] if app.remote_in => Some("on the radio only"), // TX-48: never the link's (LINK-19)
@@ -523,6 +511,12 @@ pub(crate) fn greyed(app: &App, p: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// KISS-6.3 (ferrite#885): 0 5 3's and 0 5 8's help line while KISS waits for Bluetooth (on Bluetooth, Bluetooth
+/// off), in place of the usual one: what to do. The menu and the quick page (MENU-34) both show it.
+pub(crate) fn kiss_note(app: &App, p: &[u8]) -> Option<crate::text::Txt> {
+    (matches!(p, [5, 3] | [5, 8]) && app.set.kiss_waits_bt()).then_some(txt!("KISS waits. Bluetooth is off: 0 9 2 1."))
+}
+
 /// [`greyed`], plus what is greyed on the radio's menu only (DISP-18.3: 0 7 1 2, the Colour theme's colour, unless
 /// the theme is Colour). The terminal, its dumps and Console still set and save it, so a dump made in another
 /// theme keeps the colour picked.
@@ -531,9 +525,21 @@ pub(crate) fn greyed_on_menu(app: &App, p: &[u8]) -> Option<&'static str> {
         [7, 1, 2] if app.set.theme != ferrite_ui::theme::COLOR => Some("Colour theme only"),
         // DISP-16 on the RM-08: the light is full or off (its PWM is heard in the receiver); the setting is kept for
         // dumps and Console, the hardware ignores it (`hal::backlight::set`)
-        [7, 4, 2] if ferrite_core::model::NO_DIMMING => Some("full only"),
+        [7, 4, 2 | 6 | 7] if ferrite_core::model::NO_DIMMING => Some("full only"),
+        // DISP-22: the RM-08 has no keypad light; kept for dumps and Console as Brightness is
+        [7, 4, 5] if ferrite_core::model::NO_KEYPAD_LIGHT => Some(crate::NO_BSAVE_WHY),
+        // BOOT-20.3: kept, and set from the terminal and Console, whatever the boot screen is
+        [7, 3, 4] if app.set.boot_card != BOOT_PICTURE => Some("Picture off"),
         _ => greyed(app, p),
     }
+}
+
+/// BOOT-20.2: why Boot screen (0 7 3 3) won't go to Picture.
+pub(crate) const NO_PICTURE: &str = "send one in Console";
+
+/// BOOT-20.2: a step of 0 7 3 3 by `d` meets Picture with none stored: the knob goes past it, and says why.
+fn past_picture(app: &App, p: &[u8], d: i32) -> bool {
+    p == [7, 3, 3] && !app.has_picture && cycle(app.set.boot_card, d, BOOT_SCREENS.len()) == BOOT_PICTURE
 }
 
 /// What the Radio task is told after a setting changes (the knob, #, the terminal).
@@ -541,6 +547,7 @@ pub(crate) fn greyed_on_menu(app: &App, p: &[u8]) -> Option<&'static str> {
 enum Tell {
     Nothing,
     ScanTx,
+    DualScan,
     BeepVol,
     Vox,
     MicGain,
@@ -617,11 +624,7 @@ enum At {
     /// ([`crate::z_bluetooth`]).
     #[cfg(feature = "bt-audio")]
     Bt(u8),
-    /// The RM-08's drive view (0 7 3 5), in a spare byte ([`Settings::drive`]).
-    #[cfg(feature = "drive-view")]
-    Drive,
-    /// R22: Speaker boost (0 7 3 5 on the RT-950), in a spare byte ([`Settings::boost`]).
-    #[cfg(not(feature = "drive-view"))]
+    /// R22: Speaker boost (0 7 3 6), in a spare byte ([`Settings::boost`]).
     Boost,
 }
 
@@ -649,9 +652,6 @@ impl Setting {
             At::Bt(2) => crate::z_bluetooth::use_byte(s),
             #[cfg(feature = "bt-audio")]
             At::Bt(_) => crate::z_bluetooth::ptt_byte(s),
-            #[cfg(feature = "drive-view")]
-            At::Drive => s.drive(),
-            #[cfg(not(feature = "drive-view"))]
             At::Boost => s.boost(),
         }
     }
@@ -678,9 +678,6 @@ impl Setting {
             At::Bt(2) => crate::z_bluetooth::set_use(s, v),
             #[cfg(feature = "bt-audio")]
             At::Bt(_) => crate::z_bluetooth::set_ptt(s, v),
-            #[cfg(feature = "drive-view")]
-            At::Drive => s.set_drive(v),
-            #[cfg(not(feature = "drive-view"))]
             At::Boost => s.set_boost(v),
         }
     }
@@ -863,14 +860,15 @@ pub(crate) fn all_values() -> std::vec::Vec<([u8; 3], std::vec::Vec<std::string:
 /// that change only on the radio: PIN, region, Extend TX), and for most of them all the menu needs. A new
 /// setting is one row here (and its field, default and place in `persist.rs`).
 #[cfg_attr(target_os = "none", link_section = ".slow_rodata")]
-static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + 1] = [
+static SETTINGS: [Setting; 117 + cfg!(feature = "bench") as usize + 5 * cfg!(feature = "bt-audio") as usize + 1] = [
     field!([1, 1, 0], special),
     field!([1, 2, 0], special),
     field!([1, 3, 0], scan_prio: u8, Kind::Round(SCAN_PRIOS, prio_text), Nothing),
-    field!([1, 6, 1], pause_time: u8, pick!(crate::settings::PAUSE_TIME_NAMES), Nothing),
-    field!([1, 6, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
-    field!([1, 6, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
-    field!([1, 6, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
+    field!([1, 6, 0], dual_scan: bool, Kind::Flip(&ON_OFF), DualScan), // SCAN-30
+    field!([1, 7, 1], pause_time: u8, pick!(crate::settings::PAUSE_TIME_NAMES), Nothing),
+    field!([1, 7, 2], scan_down: bool, Kind::Flip(&["Up", "Down"]), Nothing),
+    field!([1, 7, 3], scan_tx: bool, Kind::Flip(&ON_OFF), ScanTx),
+    field!([1, 7, 4], scan_return_hit: bool, Kind::Flip(&["Start", "Last hit"]), Nothing),
     field!([2, 4, 0], ch_display: u8, pick!(crate::settings::CHANNEL_DISPLAY), Nothing),
     field!([2, 5, 0], local: u8, pick!(crate::local::RANGES), Nothing), // CHAN-34
     field!([2, 6, 1], fm_step: u8, Kind::Round(FM_STEPS.len() as u8, fm_step_text), SiOpts),
@@ -934,12 +932,10 @@ static SETTINGS: [Setting; 115 + cfg!(feature = "bench") as usize + 5 * cfg!(fea
     field!([7, 2, 0], layout: u8, pick!(LAYOUTS), Nothing),
     field!([7, 3, 1], smeter_dbm: bool, Kind::Flip(&["Bars", "dBm"]), Nothing),
     field!([7, 3, 2], pon: u8, pick!(POWER_ON), Nothing),
-    field!([7, 3, 3], boot_card: bool, Kind::Flip(&BOOT_SCREENS), Nothing),
-    field!([7, 3, 4], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
-    #[cfg(feature = "drive-view")]
-    Setting { path: [7, 3, 5], kind: Kind::Pick(&DRIVE_VIEWS), at: At::Drive, tell: Tell::Nothing }, // the RM-08's drive view
-    #[cfg(not(feature = "drive-view"))]
-    Setting { path: [7, 3, 5], kind: Kind::Pick(&crate::settings::SPK_BOOSTS), at: At::Boost, tell: Tell::SpkBoost }, // R22
+    field!([7, 3, 3], boot_card: u8, pick!(BOOT_SCREENS), Nothing),
+    field!([7, 3, 4], picture_time: u8, pick!(PICTURE_TIMES), Nothing), // BOOT-20.3
+    field!([7, 3, 5], air_freq: bool, Kind::Flip(&AIR_833), Nothing), // VFO-18.3
+    Setting { path: [7, 3, 6], kind: Kind::Pick(&crate::settings::SPK_BOOSTS), at: At::Boost, tell: Tell::SpkBoost }, // R22
     field!([7, 4, 1], backlight: u8, Kind::Round(BACKLIGHT_TIMES.len() as u8, backlight_text), Nothing),
     field!([7, 4, 2], special),
     field!([7, 4, 3], tx_light: bool, Kind::Flip(&ON_OFF), Nothing),
@@ -1053,6 +1049,10 @@ fn tell(app: &mut App, t: Tell) {
     match t {
         Tell::Nothing => {}
         Tell::ScanTx => app.out.push(RadioCmd::ScanTx(app.set.scan_tx)),
+        Tell::DualScan => {
+            app.out.push(RadioCmd::DualScan(app.set.dual_scan));
+            crate::chanscan::resume_changed(app); // the lists again: the pause is decided there
+        }
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
         Tell::SpkBoost => app.out.push(RadioCmd::SpkBoost(app.set.boost())),
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
@@ -1478,8 +1478,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
     let s = &mut app.set;
     match p {
         [1, 1] => app.change(Item::Watch, d),
-        // 1-10 s, carrier drop, stop on hit (SCAN-5); the next scan takes it
-        [1, 2] => s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12),
+        // 1-10 s, carrier drop, stop on hit (SCAN-5); a scan running takes it now
+        [1, 2] => {
+            s.scan_resume = 1 + cycle(s.scan_resume.clamp(1, 12) - 1, d, 12);
+            crate::chanscan::resume_changed(app);
+        }
         [7, 7] if crate::NO_BSAVE => return false, // the RM-08: turned in its list (0 7 7 2)
         [7, 7] | [7, 7, 1] => app.change(Item::BatterySave, d),
         [7, 7, 2] => {
@@ -1551,6 +1554,11 @@ pub(crate) fn change(app: &mut App, p: &[u8], d: i32) -> bool {
         [4, 2, 3] => {
             s.pocsag_freq = (s.pocsag_freq as i64 + d as i64 * 625).clamp(13_600_000, 52_000_000) as ferrite_core::freq::Freq10;
             app.pager_retune();
+        }
+        // BOOT-20.2: Picture only while one is stored
+        [7, 3, 3] => {
+            let v = cycle(s.boot_card, d, BOOT_SCREENS.len());
+            s.boot_card = if v == BOOT_PICTURE && !app.has_picture { cycle(v, d.signum(), BOOT_SCREENS.len()) } else { v };
         }
         [7, 4, 2] => *s.brightness_mut() = (s.brightness() as i32 + d).clamp(1, 10) as u8, // DISP-16, DISP-23
         [8, 2] => return change(app, &[8, 2, 1], d),
@@ -1860,7 +1868,7 @@ impl Group {
                         }
                     },
                     // MENU-12.1 (ferrite#135): the scan's skips, not the table's "Empty"
-                    [1, 5] => match store.data().skips() {
+                    [1, 5] => match crate::chanscan::skipped_count(app, store) {
                         0 => v.set(b"Empty"),
                         n => {
                             let _ = uwrite!(v, "{} skipped", n);
@@ -1892,7 +1900,7 @@ impl Group {
         }
         let h = match greyed_on_menu(app, &p[..pl]) {
             Some(why) => Help::Why(why),
-            None => Help::Note(self.items().get(self.row as usize).and_then(|e| e.help())),
+            None => Help::Note(kiss_note(app, &p[..pl]).or_else(|| self.items().get(self.row as usize).and_then(|e| e.help()))),
         };
         (path, h)
     }
@@ -1917,9 +1925,13 @@ pub(crate) fn turn_path(app: &mut App, p: &[u8], name: &str, d: i32) {
     } else {
         // MENU-22: a radio-wide setting changed here offers "* Undo" (the slot's own items keep theirs).
         let was = shown(app, p);
+        let past = past_picture(app, p, d);
         // Dry TX (TX-48) isn't a setting: no undo either.
         if change(app, p, d) && !matches!(p, [1, 1] | [7, 7] | [7, 7, 1] | [7, 7, 2] | [8, 8, 5]) && shown(app, p) != was {
             app.keep_set_undo(p, d, was);
+        }
+        if past {
+            app.show_toast(b"No picture", NO_PICTURE.as_bytes(), false);
         }
     }
 }
@@ -1971,6 +1983,9 @@ pub(crate) fn open_path(app: &mut App, p: &[u8], name: &str, ok: bool) {
             if let Some(d) = nav::menu0(p) {
                 app.open(d);
                 restore_row(app); // MENU-24: a third-level list on its last item
+            } else if ok && past_picture(app, p, 1) {
+                change(app, p, 1);
+                app.show_toast(b"No picture", NO_PICTURE.as_bytes(), false);
             } else if ok && !change(app, p, 1) {
                 let mut b = Buf::<20>::new();
                 b.push(b"MENU 0");
@@ -2000,7 +2015,7 @@ mod shape_tests {
     fn setting_rows_read_and_write_their_own_field() {
         let (d, da) = (Settings::DEFAULT, AprsCfg::DEFAULT);
         assert_eq!(row(&[7, 1, 1]).unwrap().get(&d, &da), d.theme);
-        assert_eq!(row(&[1, 6, 3]).unwrap().get(&d, &da), d.scan_tx as u8);
+        assert_eq!(row(&[1, 7, 3]).unwrap().get(&d, &da), d.scan_tx as u8);
         for r in SETTINGS.iter().filter(|r| !matches!(r.kind, Kind::Special)) {
             for v in [1u8, 0, 2] {
                 let (mut s, mut a) = (Settings::DEFAULT, AprsCfg::DEFAULT);
@@ -2019,7 +2034,7 @@ mod shape_tests {
             }
         }
         let (mut s, mut a) = (Settings::DEFAULT, AprsCfg::DEFAULT);
-        row(&[1, 6, 3]).unwrap().set(&mut s, &mut a, 7);
+        row(&[1, 7, 3]).unwrap().set(&mut s, &mut a, 7);
         assert!(s.scan_tx);
         row(&[7, 1, 1]).unwrap().set(&mut s, &mut a, 2);
         assert_eq!(s.theme, 2);

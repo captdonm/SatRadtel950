@@ -35,6 +35,13 @@ pub const fn slot_addr(slot: u8) -> u32 {
     SSTV.start + slot as u32 * SLOT_LEN
 }
 
+/// LINK-60, SSTV-4.5 (decision 642): `len` bytes at `addr` lie wholly inside one send slot (0 or 1, the slots
+/// before [`FIRST_RX`]): the only raw write the link takes from Bluetooth, a picture to send.
+pub fn in_send_slot(addr: u32, len: u32) -> bool {
+    let end = addr as u64 + len as u64;
+    (0..FIRST_RX).any(|s| addr >= slot_addr(s) && end <= slot_addr(s) as u64 + SLOT_LEN as u64)
+}
+
 /// Row `y` of a slot's picture.
 pub const fn row_addr(slot: u8, y: u16) -> u32 {
     slot_addr(slot) + PIXELS + y as u32 * ROW_LEN as u32
@@ -442,5 +449,21 @@ mod tests {
         for s in 0..SLOTS {
             assert!(crate::layout::writable(slot_addr(s), SLOT_LEN), "slot {s}");
         }
+    }
+
+    /// LINK-60, SSTV-4.5 (decision 642): a send slot's whole range and nothing past it, never a received slot.
+    #[test]
+    fn link_60_send_slots_only() {
+        for s in 0..FIRST_RX {
+            assert!(in_send_slot(slot_addr(s), SLOT_LEN), "slot {s} whole");
+            assert!(in_send_slot(slot_addr(s) + SLOT_LEN - 1, 1), "slot {s} last byte");
+            assert!(!in_send_slot(slot_addr(s) + SLOT_LEN - 1, 2), "slot {s} crossing its end");
+        }
+        assert!(!in_send_slot(slot_addr(0) - 1, 1), "before slot 0");
+        assert!(!in_send_slot(slot_addr(0), 2 * SLOT_LEN), "both send slots at once");
+        for s in FIRST_RX..SLOTS {
+            assert!(!in_send_slot(slot_addr(s), 1), "received slot {s}");
+        }
+        assert!(!in_send_slot(u32::MAX, 1));
     }
 }

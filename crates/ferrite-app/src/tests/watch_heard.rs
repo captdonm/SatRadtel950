@@ -55,7 +55,7 @@ impl Radio {
             }
         }
         let freq = [0, 1, 2].map(|s| t.app.slot(s).freq());
-        let cfg = watch::Cfg { set: self.set, active: self.active, freq, muted: self.mute, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, first: false, swap: 0 };
+        let cfg = watch::Cfg { set: self.set, active: self.active, freq, muted: self.mute, off: 0, held: 0, prio: 0, aprs: 0, scan: 0, steps: 0, first: false, swap: 0, both: false };
         let sq = self.on_chip.map(|o| o.is_some_and(|s| heard & 1 << s != 0));
         let out = self.w.tick(t.t, &cfg, sq, false);
         self.on_chip = out.chip;
@@ -167,6 +167,40 @@ fn flags_round_trip_around_the_spare_bits() {
     assert!(n <= crate::link::RECORD_MAX, "the link writes the settings as one record: {n} bytes");
 }
 
+/// SCAN-30, MENU 0 1 6: Dual scan is off by default and in a record from before it; it is saved, told to the Radio task
+/// when it changes and at start-up, and its help says what it costs.
+#[test]
+fn dual_scan_is_off_until_turned_on() {
+    use ferrite_core::msg::RadioCmd;
+    struct V(Vec<u8>);
+    impl Sink for V {
+        fn put(&mut self, b: &[u8]) {
+            self.0.extend_from_slice(b);
+        }
+    }
+    let d = crate::settings::Settings::DEFAULT;
+    assert!(!d.dual_scan);
+    let mut v = V(Vec::new());
+    crate::settings::Settings { dual_scan: true, msg_card: false, ..d }.save(&mut v);
+    let load = |b: &[u8]| {
+        let mut s = d;
+        s.load(&mut SliceSource(b));
+        s
+    };
+    assert!(load(&v.0).dual_scan);
+    let old = load(&v.0[..v.0.len() - crate::persist::BYTES_0920]); // a record that ends before it
+    assert!(!old.dual_scan && !old.msg_card, "an older record: Off, its other settings kept");
+
+    let mut t = T::new();
+    let sent = |t: &mut T| core::iter::from_fn(|| t.app.pop_cmd()).filter_map(|c| if let RadioCmd::DualScan(on) = c { Some(on) } else { None }).collect::<Vec<_>>();
+    sent(&mut t);
+    assert!(crate::screens::groups::change(&mut t.app, &[1, 6], 1));
+    assert!(t.app.set.dual_scan);
+    assert_eq!(sent(&mut t), [true]);
+    t.app.send_radio_settings();
+    assert_eq!(sent(&mut t), [true]);
+}
+
 /// Power-on message (0 7 3 2): mode and text round trip after the flag byte; a record without them keeps the
 /// default (callsign); the boot line follows the mode (BOOT-9).
 #[test]
@@ -214,7 +248,7 @@ fn squelch_setting_from_a_0_9_4_record_is_chip() {
         full.load(&mut SliceSource(&v.0));
         assert!(full.sq_soft, "this build's record keeps Software");
         let mut b = crate::settings::Settings::DEFAULT;
-        b.load(&mut SliceSource(&v.0[..v.0.len() - 9 - 20 - crate::persist::PERMIT_BYTES - crate::persist::KEYS_DIM_AF_BYTES])); // 0.9.4's ended before 0 9 5's byte, 0.9.6's Tracker and KISS port, its mark, 0 4 2 5, ACARS's frequency, the tool, 0 7 1 2, 0 7 3 4, the e-mail's rest (20) and the talk permit
+        b.load(&mut SliceSource(&v.0[..v.0.len() - 9 - 20 - crate::persist::PERMIT_BYTES - crate::persist::KEYS_DIM_AF_BYTES])); // 0.9.4's ended before 0 9 5's byte, 0.9.6's Tracker and KISS port, its mark, 0 4 2 5, ACARS's frequency, the tool, 0 7 1 2, 0 7 3 5, the e-mail's rest (20) and the talk permit
         assert!(!b.sq_soft, "0.9.4 with {}: Chip", if old_chip { "Chip" } else { "Software" });
         assert_eq!((b.sat_min_el, b.decode_log), (23, true), "the fields before it in place");
     }

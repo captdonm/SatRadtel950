@@ -827,7 +827,7 @@ def host_build():
         r = subprocess.run(["git", "-C", FERRITE, *a], capture_output=True, text=True)
         return r.stdout.strip() if r.returncode == 0 else ""
     h = git("rev-parse", "--short=7", "HEAD") or "unknown"
-    dirty = bool(git("status", "--porcelain", "--untracked-files=no"))
+    dirty = bool(git("status", "--porcelain", "--untracked-files=no", "--", ":/", ":(top,exclude)tools/size-history.tsv"))
     return h + ("+" if dirty else "")
 
 

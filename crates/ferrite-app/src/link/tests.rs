@@ -2081,7 +2081,7 @@ fn read_many_matches_read() {
 #[test]
 fn write_many_channels() {
     let mut pc = Pc::new(true);
-    let base = pc.st.free_num(500).unwrap();
+    let base = pc.st.free_num(500, 1).unwrap();
     let recs: Vec<(u16, Vec<u8>)> = (0..5).map(|k| (base + k, chan_rec(base + k, 14_652_000 + k as u32 * 2500, b"MANY"))).collect();
     assert_eq!(pc.ask(msg::BEGIN, &5u16.to_le_bytes()).0, 0);
     let (s, a) = pc.write_many(what::CHANNEL, &recs);
@@ -2119,7 +2119,7 @@ fn write_many_channels() {
 #[test]
 fn hf_channels_in_ssb_are_written() {
     let mut pc = Pc::new(true);
-    let base = pc.st.free_num(600).unwrap();
+    let base = pc.st.free_num(600, 1).unwrap();
     let rec = |n: u16, rx: u32, mode: u8| {
         let mut c = Channel { num: n, zone: NO_ZONE, rx, name: [0; 16], cfg: SlotCfg::default(), flags: 0, tones: 0 };
         c.set_name(b"HF");
@@ -2152,7 +2152,7 @@ fn write_many_holds_the_port() {
     {
         // LINK-41.1: the sample store queues (applies) them at once: the answer comes from the first pass
         let mut pc = Pc::new(true);
-        let base = pc.st.free_num(600).unwrap();
+        let base = pc.st.free_num(600, 1).unwrap();
         let mut p = std::vec![what::CHANNEL];
         for k in 0..3u16 {
             let r = chan_rec(base + k, 43_500_000, b"FAST");
@@ -2306,8 +2306,91 @@ fn raw_data_shapes_ranges_and_ports() {
     assert_eq!(pc.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 1, 0]).0, Status::Busy as u8, "no store to queue it");
     assert_eq!(pc.ask(msg::DATA_WRITE, &[STAMP, 4, 0]).0, Status::Invalid as u8);
     let mut bt = Pc::new(false);
-    assert_eq!(bt.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 1, 0]).0, Status::Refused as u8, "never over Bluetooth");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 1, 0]).0, Status::Refused as u8, "not over Bluetooth (but a picture)");
     assert_eq!(bt.ask(msg::DATA_READ, &[READ, 0, 0, 0, 0, 16]).0, Status::NotFound as u8, "reads go on over Bluetooth");
+}
+
+/// LINK-60, SSTV-4.5 (decision 642): from Bluetooth a `DATA_WRITE` is taken only wholly inside a send slot (0 or 1,
+/// their ranges from `ferrite_core::sstv`): an erase or a program there gets past the port check (`busy` here: the
+/// RAM sample has no flash to queue it, as the cable's "no store to queue it"); one crossing a send slot's end, one
+/// in a received slot (2 or 3), the stamp, the part mark and anything else stay `refused`. The cable is unchanged.
+#[test]
+fn raw_data_bluetooth_send_slots_only() {
+    use ferrite_core::link::data::{ERASE, PART, PROGRAM, SECTOR, STAMP};
+    use ferrite_core::sstv::{slot_addr, FIRST_RX, SLOTS, SLOT_LEN};
+    fn erase(a: u32) -> Vec<u8> {
+        let mut p = std::vec![ERASE];
+        p.extend_from_slice(&a.to_le_bytes());
+        p
+    }
+    fn program(a: u32, n: usize) -> Vec<u8> {
+        let mut p = std::vec![PROGRAM];
+        p.extend_from_slice(&a.to_le_bytes());
+        p.extend(core::iter::repeat_n(0x5Au8, n));
+        p
+    }
+    let (busy, refused) = (Status::Busy as u8, Status::Refused as u8);
+    let mut bt = Pc::new(false);
+    let mut pc = Pc::new(true);
+    for s in 0..FIRST_RX {
+        let (a, last) = (slot_addr(s), slot_addr(s) + SLOT_LEN);
+        for (p, why) in [
+            (erase(a), "the header sector"),
+            (erase(last - SECTOR), "the last sector"),
+            (program(a, 64), "the header"),
+            (program(a + 4096, 64), "a row"),
+            (program(last - 64, 64), "the last bytes"),
+        ] {
+            assert_eq!(bt.ask(msg::DATA_WRITE, &p).0, busy, "slot {s}: {why}");
+            assert_eq!(pc.ask(msg::DATA_WRITE, &p).0, busy, "slot {s}: {why}, the cable");
+        }
+        // crossing the slot's end (the program crosses a page too: the cable calls it a bad argument)
+        assert_eq!(bt.ask(msg::DATA_WRITE, &program(last - 2, 4)).0, refused, "slot {s}: crossing its end");
+        assert_eq!(pc.ask(msg::DATA_WRITE, &program(last - 2, 4)).0, Status::BadArg as u8, "the cable");
+    }
+    assert_eq!(bt.ask(msg::DATA_WRITE, &program(slot_addr(0) - 64, 64)).0, refused, "just before slot 0");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &erase(slot_addr(0) - SECTOR)).0, refused, "the bootloader's fonts");
+    for s in FIRST_RX..SLOTS {
+        for p in [erase(slot_addr(s)), program(slot_addr(s) + 4096, 64)] {
+            assert_eq!(bt.ask(msg::DATA_WRITE, &p).0, refused, "received slot {s}");
+            assert_eq!(pc.ask(msg::DATA_WRITE, &p).0, busy, "received slot {s}, the cable");
+        }
+    }
+    for (p, why) in [
+        (erase(0), "the layout header"),
+        (erase(0xE000), "the migration mark"),
+        (erase(0xF000), "calibration"),
+        (erase(0x1_0000), "other data"),
+        (program(0x1_0000, 16), "other data"),
+        (erase(0x30_0000), "the update area"),
+    ] {
+        assert_eq!(bt.ask(msg::DATA_WRITE, &p).0, refused, "{why}");
+    }
+    assert_eq!(pc.ask(msg::DATA_WRITE, &erase(0x1_0000)).0, busy, "other data, the cable");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[STAMP, 3, 0]).0, refused, "the stamp");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[PART, 1, 1]).0, refused, "the part mark");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[ERASE, 0, 0]).0, refused, "no address");
+    // while the cable writes: a picture waits (`busy`), anything else is still refused
+    bt.link.set_other_writing(true);
+    // W8CPT-SpaceOdyssey950 (R15): every slot is a received one, so slot 0 stays refused there
+    let want = if FIRST_RX > 0 { busy } else { refused };
+    assert_eq!(bt.ask(msg::DATA_WRITE, &erase(slot_addr(0))).0, want, "the other port writes");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &erase(0x1_0000)).0, refused, "refused first");
+}
+
+/// BOOT-20.5: a boot picture is taken over the cable only; Bluetooth is refused with the reason, and only for the
+/// picture's own flash.
+#[test]
+fn a_boot_picture_over_bluetooth_is_refused_with_the_reason() {
+    use ferrite_core::link::data::{ERASE, PROGRAM};
+    let mut bt = Pc::new(false);
+    for p in [&[ERASE, 0, 0, 0x25, 0][..], &[ERASE, 0, 0x50, 0x27, 0], &[PROGRAM, 32, 0, 0x25, 0, 1, 2, 3]] {
+        assert_eq!(bt.ask(msg::DATA_WRITE, p), (Status::Invalid as u8, b"boot picture: SpaceOdyssey950 keeps pass recordings there".to_vec()), "{p:?}");
+    }
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[ERASE, 0, 0x60, 0x27, 0]), (Status::Refused as u8, Vec::new()), "past the picture");
+    let mut pc = Pc::new(true);
+    // W8CPT-SpaceOdyssey950 (R23): refused over the cable too (the pass recordings live there)
+    assert_eq!(pc.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 0x25, 0]), (Status::Invalid as u8, b"boot picture: SpaceOdyssey950 keeps pass recordings there".to_vec()), "the cable");
 }
 
 /// LINK-73, LINK-8, HF-18: `SSB_WRITE`'s shapes are checked before the store is asked: only the known stock patch's
@@ -2357,7 +2440,7 @@ fn raw_data_part_mark() {
     pc.ask(msg::DATA_WRITE, &[ERASE, 0, 0, 9, 0]);
     assert!(!pc.app.update_checking, "a write: writing");
     let mut bt = Pc::new(false);
-    assert_eq!(bt.ask(msg::DATA_WRITE, &[PART, 1, 1]).0, Status::Refused as u8, "the cable only, as every raw write");
+    assert_eq!(bt.ask(msg::DATA_WRITE, &[PART, 1, 1]).0, Status::Refused as u8, "the cable only, as every raw write but a picture");
 }
 
 /// CHAN-12.1: a zone deleted over the link leaves no slot in it, as the radio's own delete does, so a later edit
@@ -2382,7 +2465,7 @@ fn zone_deleted_over_the_link_leaves_no_slot_in_it() {
 fn stream_answers_back_to_back() {
     let mut pc = Pc::new(true);
     for k in 0..40u16 {
-        let num = pc.st.free_num(100 + k).unwrap();
+        let num = pc.st.free_num(100 + k, 1).unwrap();
         let r = chan_rec(num, 43_500_000 + k as u32 * 2_500, b"STREAM");
         let mut p = std::vec![what::CHANNEL];
         p.extend_from_slice(&num.to_le_bytes());
@@ -2526,7 +2609,7 @@ fn channel_positions_by_number() {
     assert_eq!(pc.st.position(c.num), None);
     assert_eq!(pc.st.get(c.num), Some(c));
     // no channel there: nothing
-    let free = pc.st.free_num(500).unwrap();
+    let free = pc.st.free_num(500, 1).unwrap();
     assert_eq!(pc.write_many(what::POSITION, &[(free, rec)]).0, 0);
     assert!(pc.st.get(free).is_none() && pc.st.position(free).is_none());
     assert_eq!(pc.ask(msg::USED, &[what::POSITION]).0, Status::BadArg as u8);

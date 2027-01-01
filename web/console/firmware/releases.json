@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R23",
+   "version": "0.9.21",
+   "build": "1fc2a8e+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R23.ffw",
+   "notes": "R23: Ferrite 0.9.21 merged in (tail mute on every channel, dual scan) | Satellite squelch stays shut while waiting for the pass (no more random opens) | Speaker boost moved to MENU 0 7 3 6 | Boot picture off (pass recordings use that space)"
+  },
+  {
    "release": "R22",
    "version": "0.9.19",
    "build": "5929d3f+",

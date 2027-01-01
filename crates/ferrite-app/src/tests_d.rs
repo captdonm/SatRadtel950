@@ -247,6 +247,43 @@ fn brightness_greyed_where_the_light_never_dims() {
     assert_eq!(t.app.settings().brightness(), before, "greyed: the knob changes nothing");
 }
 
+/// PWR-24.1.1: the RM-08 has neither Battery Save nor Low Power Mode, so the Power saving row itself is greyed: OK and
+/// the knob say why, where it used to read "Auto" and open a page of three greyed rows.
+#[test]
+fn power_saving_greyed_where_there_is_none() {
+    let mut t = T::new();
+    menu0(&mut t, &[7]);
+    t.tap(Key::Digit(7));
+    if !crate::NO_BSAVE {
+        assert_eq!(t.app.screen(), Screen::Group(Group { g: 7, sub: 7, row: 0 }));
+        return;
+    }
+    assert_eq!(crate::screens::groups::greyed_on_menu(&t.app, &[7, 7]), Some("RT-950 only"));
+    assert!(matches!(t.app.screen(), Screen::Group(Group { g: 7, sub: 0, .. })), "not opened: {:?}", t.app.screen());
+}
+
+/// DISP-22 on the RM-08 (`NO_KEYPAD_LIGHT`): 0 7 4 5 is greyed on the radio's menu, as Battery Save is, and OK and the
+/// knob there change nothing; the terminal and Console still set it.
+#[test]
+fn keypad_light_greyed_where_there_is_none() {
+    let mut t = T::new();
+    let grey = crate::screens::groups::greyed_on_menu(&t.app, &[7, 4, 5]);
+    assert_eq!(crate::screens::groups::greyed(&t.app, &[7, 4, 5]), None, "never greyed for the terminal");
+    if !ferrite_core::model::NO_KEYPAD_LIGHT {
+        assert_eq!(grey, None);
+        return;
+    }
+    assert_eq!(grey, Some("RT-950 only"));
+    menu0(&mut t, &[7, 4]);
+    for _ in 0..4 {
+        t.tap(Key::Down);
+    }
+    let before = t.app.settings().keypad_light;
+    t.knob(1);
+    t.tap(Key::Menu);
+    assert_eq!(t.app.settings().keypad_light, before, "greyed: the knob and OK change nothing");
+}
+
 /// PIN-1.1: Low Power Mode saved as On comes on at the first tick after power on; the PIN stays up until it's
 /// right (it went home: a Discord report, Nov 30, 2026). Auto Low Power Mode on a low battery likewise.
 #[test]
@@ -817,7 +854,7 @@ fn owner_card_from_setup_to_boot() {
     t.tap(Key::Down);
     t.tap(Key::Down);
     t.knob(1);
-    assert!(t.app.settings().boot_card);
+    assert_eq!(t.app.settings().boot_card, crate::settings::BOOT_CARD);
     let mut b = Buf::<24>::new();
     assert_eq!(crate::screens::groups::wired(&t.app, &Device::default(), &[7, 3, 3], &mut b), Some(true));
     assert_eq!(b.as_bytes(), b"Owner card");
@@ -830,7 +867,7 @@ fn owner_card_from_setup_to_boot() {
     assert!(count_px(&fb, 22, 34, |c| c != BG) > 100, "the card's first line");
     assert!(count_px(&fb, 40, 72, |c| c != BG) > 500, "the callsign, large");
     t.tap(Key::Hash);
-    assert!(!t.app.settings().boot_card, "# resets to the logo");
+    assert_eq!(t.app.settings().boot_card, 0, "# resets to the logo");
     let fb = draw(t.app.settings());
     if ferrite_ui::panel::W > ferrite_ui::panel::H {
         // landscape: the logo starts near the top, centred; nothing where the card's first line was, at the left

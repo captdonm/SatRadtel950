@@ -17,7 +17,6 @@ mod chedit;
 mod coming;
 mod confirm;
 mod crowded;
-mod drive;
 /// The UI's own cov tests of its layouts (`screens/<screen>/<ui>_cov.rs`, build.rs): only this build's UI's.
 mod ui {
     #[allow(unused_imports)] // (a UI with no cov tests of its own yet)
@@ -26,6 +25,9 @@ mod ui {
 }
 mod edit;
 mod entry;
+mod fish_3;
+/// Bugs found reading at random (rod 6): text entry when full, the satellite bars, the zone bands.
+mod fish_6;
 mod fm;
 mod fox;
 mod gps;
@@ -36,6 +38,7 @@ mod info;
 mod home;
 mod keytest;
 mod layouts;
+mod fish_7;
 mod log;
 mod misc;
 mod lowpower;
@@ -61,6 +64,9 @@ mod walk;
 mod transmit;
 mod xb;
 mod zones;
+/// Things remembered by their place while the list moves under them.
+#[path = "../../tests/theme_1.rs"]
+mod theme_1;
 
 /// An app on the sample records, a clock, a quiet radio and a panel.
 pub(super) struct T {
@@ -399,6 +405,7 @@ fn menu_rows_fit_at_14px() {
         t.app.scan_mask = 1;
         t.dev.gps = ferrite_core::msg::GpsState::Searching;
         t.dev.tx_built = false;
+        (t.app.log_unread, t.app.inbox, t.app.pages_unread) = (255, 200, 55); // MENU-12.2: the longest counts
         for (i, (name, _)) in crate::screens::advanced::GROUPS.iter().enumerate() {
             for v in [crate::screens::advanced::group_value(&t.app, 1024, &t.dev, i), crate::screens::advanced::group_value(&T::new().app, 1024, &T::new().dev, i)] {
                 let nw = text4_width(name.as_bytes(), &MENU).min(232 - 25 - 40);

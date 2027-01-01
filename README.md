@@ -12,11 +12,13 @@
 
 > **Status: 0.9, the first public release.** Ferrite runs every day on our own radios, transmit included. Expect
 > rough edges, and keep your backup.
+>
+> **Radtel RM-08:** Experimental since 0.9.21. Read its chapter in the user guide first.
 
 ## Start here: use Ferrite on your radio
 
 1. **Get Ferrite Console**, the companion app, from its [Releases page](https://github.com/FerriteFW/console/releases): the macOS `.dmg`, the Linux `.AppImage` or the Windows portable `.exe`.
-2. **Connect the radio** with its programming cable.
+2. **Connect the radio** with its programming cable (RM-08: its USB-C DATA port).
 3. **Open Install.** Console backs up the whole radio first and won't go on until you've saved that file. Then it installs Ferrite.
 4. **Read the user guide** for first-run setup, the keys and every feature.
 

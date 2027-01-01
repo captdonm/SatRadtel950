@@ -430,8 +430,7 @@ impl Ui {
     fn alert(&mut self, store: &Store, a: &ferrite_core::msg::SameDecoded) {
         self.app.same_alert(&a.header, a.slot, a.freq);
         if self.app.settings().same_on() {
-            let name = ferrite_core::same::event_name(&a.header.event).unwrap_or("Alert");
-            store.log(&event(Src::Same, a.freq, name.as_bytes(), &a.header.event));
+            store.log(&ferrite_app::data::Event::same(a));
         }
     }
 
@@ -460,7 +459,7 @@ impl Ui {
             if app.frames_on() {
                 app.frame_heard(f);
             }
-            let rx = extra.aprs.receive(f, now_s, app.aprs_rx_call().as_bytes(), &extra.cfg());
+            let rx = extra.aprs.receive(f, now_s, app.aprs_rx_call().as_bytes(), &store.aprs_cfg());
             if let Some(s) = Data::station(store, 0).filter(|_| rx.row) {
                 store.heard_row(&s);
             }
@@ -488,7 +487,7 @@ impl Ui {
             }
         }
         if let Some(to) = extra.aprs.reply_now(now_s) {
-            let cfg = extra.cfg();
+            let cfg = store.aprs_cfg();
             if !me.is_empty() && extra.aprs.room() && store.message_in(false, to.as_bytes(), cfg.reply_text(), 0) {
                 extra.aprs.send(to.as_bytes(), cfg.reply_text());
             }
@@ -498,7 +497,7 @@ impl Ui {
             Tx::Clearing(_) if app.tx_busy() || paused => {}
             Tx::Clearing(what) => {
                 let busy = self.live.slots[2].carrier;
-                let power = extra.cfg().power;
+                let power = store.aprs_cfg().power;
                 let r = self.random();
                 match self.clear.poll(now, busy, r) {
                     Clear::Wait => {}
@@ -538,7 +537,7 @@ impl Ui {
                     return extra.aprs.paused();
                 }
                 let relay_ok = ferrite_core::txplan::relay_ok(app.aprs_freq(), app.aprs_freq());
-                let cfg = extra.cfg();
+                let cfg = store.aprs_cfg();
                 let mut out = [0u8; FRAME_MAX];
                 let t = extra.aprs.tick(now_s, send, relay_ok, me.as_bytes(), app.beacon_fix(extra.fix()), &cfg, &mut out);
                 for (peer, text, st) in t.states.into_iter().flatten() {
@@ -603,16 +602,14 @@ impl Ui {
         }
         if let ferrite_app::Screen::Gps(s) = app.screen() {
             if s.page == ferrite_app::screens::gps::Page::Go {
-                self.arrival.target(store.data().waypoint(s.cur.sel).map(|w| (s.cur.sel, w.pos)));
+                self.arrival.target(store.data().waypoint(s.cur.sel));
             }
         }
         let radius = ferrite_app::gpsdata::arrival_radius_m(set);
         if let Some(here) = g.fix().filter(|f| f.age_s != ferrite_app::gpsdata::FIXED_AGE && (f.age_s as u32) * 1000 < ferrite_app::gpsdata::STALE_MS).map(|f| f.pos) {
-            if let Some((i, m)) = self.arrival.check(here, radius) {
-                if let Some(w) = store.data().waypoint(i) {
-                    app.notify(w.name.as_bytes(), format!("Arrived, {m} m").as_bytes(), false);
-                    store.log(&event(Src::Gps, 0, w.name.as_bytes(), b"Arrived"));
-                }
+            if let Some((w, m)) = self.arrival.check(here, radius) {
+                app.notify(w.name.as_bytes(), format!("Arrived, {m} m").as_bytes(), false);
+                store.log(&event(Src::Gps, 0, w.name.as_bytes(), b"Arrived"));
             }
         }
     }

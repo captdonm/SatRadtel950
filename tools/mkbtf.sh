@@ -91,6 +91,9 @@ if [ "$elf" = ferrite ]; then cp "target/thumbv7em-none-eabihf/release/$elf" "ta
 if [ "$elf" = ferrite ] && ! grep -q "Ferrite terminal" "target/$name.bin"; then
     echo "target/$name.bin: no \"Ferrite terminal\" mark: flash.py and Console would not take it as Ferrite" >&2; exit 1
 fi
+# Console reads the version from its marker (ferrite#518): there, once, and this tree's
+ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+python3 tools/btf.py version "target/$name.bin" "v$ver" > /dev/null
 python3 tools/btf.py pack "target/$name.bin" "target/$name.btf"
 python3 tools/flash.py --dry-run - "target/$name.btf"
 shasum -a 256 "target/$name.btf"

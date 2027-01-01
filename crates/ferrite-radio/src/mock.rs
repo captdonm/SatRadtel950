@@ -139,7 +139,7 @@ impl RecHw {
 /// The pins as [`RecHw::check`] replays them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct State {
-    pub sel: [bool; 6],
+    pub sel: [bool; 7],
     pub relay: bool,
     pub pa: u8,
     pub keyed: Option<u8>,

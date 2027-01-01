@@ -194,8 +194,14 @@ def setup_runs_from_the_menu(t):
     u = t.keys("OK")
     t.eq(u.id, "Setup", "OK on the welcome page: the next page")
     t.check(u.state["frame"] != f0, "a new page drawn", u.state)
-    u = t.keys("BACK")
-    t.eq(u.id, "Setup", "BACK: the previous page (the welcome)")
+    if t.radio == "rm08":
+        # its EXIT deletes on a page with something typed (the hint says so), here the callsign: from the welcome instead
+        t.eq(u.hint(t.hk("BACK")), "Delete" if call.strip() not in ("", "-") else "Previous", "the callsign page's EXIT")
+        t.home()
+        t.keys("OK 0 9 7 1")
+    else:
+        u = t.keys("BACK")
+        t.eq(u.id, "Setup", "BACK: the previous page (the welcome)")
     u = t.keys("BACK")
     t.eq((u.id, u.sel and u.sel["name"]), ("Group", "Run setup again"), "BACK on the first page leaves setup")
     t.eq(t.get("0 8 6 1"), call, "the callsign untouched")

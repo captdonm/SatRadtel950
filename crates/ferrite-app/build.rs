@@ -10,7 +10,7 @@
 //! Ferrite XL's shorter wording of a text that doesn't fit its 16 px lines goes after it, `txt!("...", xl = "...")`
 //! (after an `rm08 = "..."` where there is one): the same number again, in XL's pack (`text_en_xl.bin`).
 //!
-//! The RM-08's own items (its Bluetooth group, the drive view) keep their texts in `src/z_*` files: read last, so
+//! The RM-08's own items (its Bluetooth group) keep their texts in `src/z_*` files: read last, so
 //! their texts are numbered after everyone else's, and the RT-950's pack leaves them out, as if they weren't there.
 
 use std::fmt::Write as _;

@@ -88,7 +88,7 @@ pub fn tier(pct: u8, low: bool) -> u8 {
 }
 
 /// What the battery shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Shown {
     /// The reading shown (12-bit PA1 scale, averaged).
     pub raw: u16,

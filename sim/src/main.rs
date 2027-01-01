@@ -474,27 +474,6 @@ fn main() {
     app.set_layout(2);
     shot!(1500, "home-activity-ch");
     app.set_layout(0);
-    // The RM-08's drive view (0 7 3 5 on Always): B's channel as the big card, A the row, C the strip, between
-    // A's carriers (the fake's is up 6-9 s of every 10); then A active while it receives, its card green all over.
-    if W > H {
-        app.go_home(); // (home: the hold above is the RM-08's A/B, not home)
-        app.settings_mut().set_drive(1);
-        while app.active() != 1 {
-            press(&mut app, Key::Slot, 100, &mut t);
-        }
-        let quiet = (t + 1_000).div_ceil(10_000) * 10_000 + 1_000;
-        shot!(quiet - t, "home-drive");
-        while app.active() != 0 {
-            press(&mut app, Key::Slot, 100, &mut t);
-        }
-        let at = (t + 3_200).div_ceil(10_000) * 10_000 + 7_500;
-        shot!(at - t, "home-drive-rx");
-        while app.active() != 1 {
-            press(&mut app, Key::Slot, 100, &mut t);
-        }
-        app.settings_mut().set_drive(0);
-        run(&mut app, &mut fb, t + 300, &mut t);
-    }
     app.key_down(Key::Ptt(1), t, &store);
     shot!(1500, "transmit-ch");
     app.key_up(Key::Ptt(1), t, &store);

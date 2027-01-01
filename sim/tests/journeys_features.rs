@@ -45,6 +45,7 @@ fn setup_without_a_callsign() {
 
 /// Hold 0 with no home channel says so and how to set one (CHAN-20).
 #[test]
+#[ignore = "W8CPT-SpaceOdyssey950: hold 0 opens Satellites (no home-channel shortcut)"]
 fn no_home_channel() {
     let mut r = Radio::new();
     r.run("hold 0; expect text \"No home channel\"; expect text \"channel editor\"");

@@ -22,30 +22,12 @@ script:
   press SLOT
   wait 2500ms
 ---
-title: Drive view
-hold: 2.5
-layout: left
-left: MENU 0 7 3 5: home as one big card, for a glance from the driver's seat, the whole card green while it receives.
-right: On Auto it comes up by itself while the GPS says the car is moving, and goes when it stops. A passenger hides it with MENU and EXIT held together.
-setup: home
-script:
-  menu 0 7 3 5
-  wait 1500ms
-  knob 1
-  wait 1200ms
-  home
-  wait 3000ms
-  press SLOT
-  wait 2500ms
-  press SLOT
-  wait 2500ms
----
 title: Menus you can read
 hold: 2.5
 layout: right
 left: Large rows, the help line and the menu number under them.
 right: The same menu numbers as on the RT-950 Pro, so the manual and Ferrite Console say the same thing on both radios.
-setup: menu 0 7 3 5; knob -1; home
+setup: menu 0 7 3 6; knob -1; home
 script:
   wait 800ms
   menu 0 6

@@ -27,7 +27,7 @@ use crate::settings::{self, FlashSource, MAX_PAYLOAD, SAVE_LEN};
 use crate::{block, scratch, Crc32, Nor, NorError, Result, SECTOR};
 use ferrite_app::aprs::AprsCfg;
 use core::cell::{Cell, RefCell};
-use ferrite_app::chan::{ChanWrite, Channel, ChannelStore, Name, ZoneId, MAX_CHANNELS, NO_ZONE};
+use ferrite_app::chan::{free_nums, ChanWrite, Channel, ChannelStore, Name, ZoneId, MAX_CHANNELS, NO_ZONE};
 use ferrite_app::data::*;
 use ferrite_app::persist::{Persist, Sink, Source};
 use ferrite_app::settings::Settings;
@@ -199,7 +199,7 @@ pub struct FlashStore<N: Nor, D: Data> {
     pub(crate) counts_at: Cell<Option<u32>>,
     counts_queued: Cell<bool>,
     pub(crate) at_all: Cell<At>,
-    pub(crate) at_zone: Cell<At>,
+    pub(crate) at_zone: [Cell<At>; crate::members::CURSORS],
     /// Moves on with every channel record written ([`ChannelStore::chan_version`]: Local and a running channel
     /// scan look again), not with the logs' records.
     pub(crate) cver: Cell<u32>,
@@ -226,6 +226,8 @@ pub struct FlashStore<N: Nor, D: Data> {
     deferred: Cell<bool>,
     /// LINK-60: a raw or picture write (or the raw writes' begin) failed on the chip and the link hasn't said so yet.
     write_err: Cell<bool>,
+    /// BOOT-20.2: a boot picture is stored; None: to be looked for (at mount, after a picture write or a reset).
+    boot_pic: Cell<Option<bool>>,
     /// LINK-61: a raw write was made this power-on (the begin queued before it, decision 339), and the begin is
     /// done: raw writes run only after it (one that failed is queued again before the next).
     raw: Cell<bool>,
@@ -306,7 +308,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 counts_at: Cell::new(None),
                 counts_queued: Cell::new(false),
                 at_all: Cell::new(At::NONE),
-                at_zone: Cell::new(At::NONE),
+                at_zone: [const { Cell::new(At::NONE) }; crate::members::CURSORS],
                 cver: Cell::new(0),
                 recent: ferrite_app::chan::RecentList::new(),
                 ver: Cell::new(0),
@@ -320,6 +322,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 checked_at: Cell::new(None),
                 deferred: Cell::new(false),
                 write_err: Cell::new(false),
+                boot_pic: Cell::new(None),
                 raw: Cell::new(false),
                 begun: Cell::new(false),
                 ssb: Cell::new(None),
@@ -557,7 +560,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 cfg.ssid = if m[3] < 16 { m[3] } else { ferrite_app::aprs::SSID_DEFAULT };
             }
             self.aprs.set(cfg);
-            self.extra.request(Op::AprsCfg(cfg)); // the APRS task's copy
+            self.extra.set_aprs_cfg(&cfg); // the simulator's own APRS engine; the radio's asks for these
         }
         Ok(if settings::latest(&self.f)?.is_none() { Mounted::FirstBoot } else { Mounted::Ok })
     }
@@ -928,6 +931,16 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         j
     }
 
+    /// The queued jobs of a kind.
+    fn waiting(&self, kind: fn(&Job) -> bool) -> u16 {
+        self.jobs.borrow().iter().flatten().filter(|j| kind(j)).count() as u16
+    }
+
+    /// GPS-10: room for one more waypoint, after the ones queued (they were all accepted, and the last ones lost).
+    fn wp_room(&self) -> bool {
+        self.wps.len() + self.waiting(|j| matches!(j, Job::Waypoint(_))) < logs::WP_MAX
+    }
+
     /// CHAN-38: the queue has no room: a write refused now is tried again on the next pass, never dropped.
     pub fn queue_full(&self) -> bool {
         self.queued.get() as usize == QUEUE
@@ -1024,6 +1037,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Job::Data(_) | Job::DataBegin(_) => false, // above
             Job::Pic(w) => {
                 let ok = !matches!(w, DataWrite::Stamp) && self.data_job(w).is_ok();
+                self.boot_pic.set(None); // BOOT-20.2: looked for again
                 self.write_err.set(self.write_err.get() || !ok);
                 ok
             }
@@ -1194,7 +1208,13 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// Call often (every UI loop): saves the settings and slots once they have stayed unchanged for
     /// [`SAVE_DELAY_MS`] since their last change. Returns true when it wrote (or queued the write).
     pub fn autosave(&self, now: u32, app: &App) -> bool {
-        self.now_ms.set(now);
+        let was = self.now_ms.replace(now);
+        if now < was && now.wrapping_sub(was) < 1 << 31 {
+            // the millisecond clock came round (49.7 days): the store's own goes on from where it was
+            for c in [&self.time0, &self.boot0] {
+                c.set(c.get().wrapping_add(u32::MAX / 1000));
+            }
+        }
         // CHAN-36: zone counts written once channel writes have been quiet for the save delay
         if self.counts_at.get().is_some_and(|t| now.wrapping_sub(t) >= SAVE_DELAY_MS) && !self.has_jobs() && !self.running.get() {
             self.queue_counts();
@@ -1713,7 +1733,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.loose.set(0);
         self.counts.clear();
         self.at_all.set(At::NONE);
-        self.at_zone.set(At::NONE);
+        self.at_zone.iter().for_each(|c| c.set(At::NONE));
         for l in self.lists.borrow_mut().iter_mut() {
             *l = Members::empty(l.zone);
         }
@@ -1775,6 +1795,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 }
             }
         }
+        self.wipe_boot_picture()?;
         self.events.forget();
         self.msgs.forget();
         self.msgs_gone.set([0; MSGS_GONE_WORDS]);
@@ -1792,6 +1813,26 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         self.channels_gone();
         self.dirty.set(0);
         self.mounted.set(Mounted::FirstBoot);
+        Ok(())
+    }
+
+    /// BOOT-20.2: a boot picture for this screen, by its headers.
+    fn boot_picture_stored(&self) -> bool {
+        use ferrite_ui::panel::{H, W};
+        ferrite_core::bootpic::stored(W as u16, H as u16, &mut |a, b| self.f.read(a, b).is_ok())
+    }
+
+    /// BOOT-14.3: the reset clears the boot picture: its sectors in use, the header's last, so a reset cut part way
+    /// finds the rest at the next one. Nothing when none is stored (stock's bytes there are no picture).
+    fn wipe_boot_picture(&self) -> Result {
+        self.boot_pic.set(None);
+        if self.boot_picture_stored() {
+            for s in ferrite_core::layout::BOOT_PICTURE.step_by(SECTOR as usize).rev() {
+                if !self.f.blank(s, SECTOR)? {
+                    self.f.erase_blanked(s)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1821,12 +1862,27 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// CHAN-12: the zone's channels go to no zone (they stay in All); the last zone's record goes, an earlier
     /// one stays as an empty zone (zone numbers don't move).
     fn delete_zone(&self, z: ZoneId) -> Result {
-        for num in 0..MAX_CHANNELS {
-            let Some(b) = self.member(z, num) else { continue };
-            if let Some(mut c) = ch_decode(num, &b) {
-                c.zone = NO_ZONE;
-                self.write_ch(num, &ch_encode(&c, &b))?;
+        // a sector's channels in one rewrite: a full zone was 256 of them, 512 erases and about half a minute
+        for k in 0..CH_SECTORS as u16 {
+            let (first, sector) = (k * CH_PER_SECTOR as u16, CHANNELS.start + k as u32 * SECTOR);
+            let nums = first..(first + CH_PER_SECTOR as u16).min(MAX_CHANNELS);
+            let theirs = nums.clone().filter(|&n| self.member(z, n).is_some()).fold(0u64, |m, n| m | 1 << (n - first));
+            if theirs == 0 {
+                continue;
             }
+            // (records are 64 bytes, so none crosses a rewrite's 256-byte piece)
+            scratch::rewrite(&self.f, sector, &|off, piece| {
+                for (r, rec) in piece.as_chunks_mut::<CH_LEN>().0.iter_mut().enumerate() {
+                    let i = off / CH_LEN as u32 + r as u32;
+                    if theirs & 1 << i != 0 {
+                        if let Some(mut c) = ch_decode(first + i as u16, rec) {
+                            c.zone = NO_ZONE;
+                            *rec = ch_encode(&c, rec);
+                        }
+                    }
+                }
+            })?;
+            nums.filter(|n| theirs & 1 << (n - first) != 0).for_each(|n| self.note(n, z, NO_ZONE));
         }
         if z + 1 == self.zones.get() {
             self.clear(zone_addr(z), ZONE_LEN as u32)?;
@@ -1839,7 +1895,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A zone record written with its channel count as it is now (CHAN-36).
     fn write_zone(&self, z: ZoneId, name: &[u8], cfg: &ZoneCfg) -> Result {
-        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))
+        self.put_rec(zone_addr(z), &zone_encode(name, cfg, self.counts.get(z)))?;
+        self.cver.set(self.cver.get().wrapping_add(1)); // its priority channels and resume rule: a scan running takes them
+        Ok(())
     }
 
     fn new_zone(&self, name: &[u8], cfg: &ZoneCfg) -> Result {
@@ -2138,7 +2196,7 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// A waypoint (the simulator's sample; the link's `WAYPOINT` later, GPS-13).
     pub fn add_waypoint(&self, w: &Waypoint) -> bool {
-        self.ok() && self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(*w))
+        self.ok() && self.wp_room() && self.submit(Job::Waypoint(*w))
     }
 
     /// Our message to `peer` with `text` moved on (the APRS task: tried again, acked, failed).
@@ -2343,26 +2401,17 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 // (checked before it is saved, so none is left pending for ever).
                 let ok = self.extra.callsign().is_some_and(|c| ferrite_app::data::ax25_call_ok(c.as_bytes())) && !d.to.is_empty() && !d.text.is_empty() && self.extra.send_room(); // SETUP-13
                 if ok && self.message_in(false, d.to.as_bytes(), d.text.as_bytes(), 0) {
-                    // The APRS task tries it (the simulator's sends it from its own copy of the draft).
-                    self.extra.request(Op::Draft(d));
-                    self.extra.request(Op::Send);
+                    // The APRS task tries it.
+                    self.extra.request(Op::Queue(Buf::from(d.to.as_bytes()), d.text));
                     self.draft.set(Draft::default());
                     true
                 } else {
                     false
                 }
             }
-            Op::AprsCfg(c) => {
-                if c != self.aprs.get() {
-                    self.aprs.set(c);
-                    self.aprs_changed.set(Some(self.now_ms.get()));
-                }
-                self.extra.request(op);
-                true
-            }
             // GPS-10: at a fix, never at the fixed position standing in for one (GPS-3).
             Op::MarkHere => match self.extra.fix().filter(|f| f.age_s != ferrite_app::gpsdata::FIXED_AGE) {
-                Some(f) if self.wps.len() < logs::WP_MAX => {
+                Some(f) if self.wp_room() => {
                     let mut name = Buf::<16>::from(b"Marked ");
                     let n = self.wps.len() + 1;
                     for d in [n / 1000, n / 100 % 10, n / 10 % 10, n % 10].into_iter().skip_while(|&d| d == 0) {
@@ -2373,12 +2422,12 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 _ => false,
             },
             Op::SaveStation(i) => match self.extra.station(i) {
-                Some(Station { call, pos: Some(pos), .. }) if self.wps.len() < logs::WP_MAX => {
+                Some(Station { call, pos: Some(pos), .. }) if self.wp_room() => {
                     self.submit(Job::Waypoint(Waypoint { name: Buf::from(call.as_bytes()), pos, src: WpSrc::Aprs }))
                 }
                 _ => false,
             },
-            Op::AddWaypoint(pos, name) => self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(Waypoint { name, pos, src: WpSrc::Grid })),
+            Op::AddWaypoint(pos, name) => self.wp_room() && self.submit(Job::Waypoint(Waypoint { name, pos, src: WpSrc::Grid })),
             Op::DeleteWaypoint(i) => match self.wps.get(&self.f, i) {
                 Some(w) => self.submit(Job::DeleteWaypoint(w)),
                 None => false,
@@ -2387,10 +2436,10 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
             Op::PutWaypoint(i, w) => match self.wps.get(&self.f, i) {
                 Some(old) if old == w => true,
                 Some(old) => self.submit(Job::SetWaypoint(old, w)),
-                None => self.wps.len() < logs::WP_MAX && self.submit(Job::Waypoint(w)),
+                None => self.wp_room() && self.submit(Job::Waypoint(w)),
             },
             // APRS-37: a new callsign needs room; a saved one is renamed.
-            Op::SaveContact(c) => (!self.contacts.0.full() || self.contacts.find(&self.f, c.call.as_bytes()).is_ok()) && self.submit(Job::Contact(c)),
+            Op::SaveContact(c) => (self.contacts.0.len() + self.waiting(|j| matches!(j, Job::Contact(_))) < logs::CONTACT_MAX || self.contacts.find(&self.f, c.call.as_bytes()).is_ok()) && self.submit(Job::Contact(c)),
             Op::DeleteContact(c) => self.contacts.find(&self.f, c.as_bytes()).is_ok() && self.submit(Job::DeleteContact(c)),
             _ => return None,
         })
@@ -2640,12 +2689,22 @@ impl<N: Nor, D: Data> ChannelStore for FlashStore<N, D> {
         Some((c, self.rank(zkey(c.zone), num)))
     }
 
-    fn free_num(&self, from: u16) -> Option<u16> {
-        (0..MAX_CHANNELS).map(|k| (from + k) % MAX_CHANNELS).find(|&n| self.key_of(n) == FREE)
+    fn free_num(&self, from: u16, d: i32) -> Option<u16> {
+        if self.count.get() >= MAX_CHANNELS {
+            return None; // none to look for: 8000 reads on a full radio
+        }
+        // an erased record first (one short read each), then a damaged one
+        free_nums(from, d).find(|&n| self.peek_empty(n)).or_else(|| free_nums(from, d).find(|&n| self.key_of(n) == FREE))
     }
 
     fn zone_of(&self, n: u16) -> Option<ZoneId> {
         Some(self.key_of(n)).filter(|&z| z != FREE)
+    }
+
+    fn held8(&self, from: u16) -> u8 {
+        let mut bits = 0;
+        self.each_ch(from.min(MAX_CHANNELS), from.saturating_add(8).min(MAX_CHANNELS), &mut |n, b| bits |= (ch_valid(b) as u8) << (n - from));
+        bits
     }
 
     fn get(&self, num: u16) -> Option<Channel> {
@@ -2775,7 +2834,18 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.aprs.get()
     }
     fn beacon(&self) -> Beacon {
-        self.extra.beacon()
+        self.extra.beacon_of(&self.aprs.get())
+    }
+    fn set_aprs_cfg(&self, c: &AprsCfg) -> bool {
+        if *c != self.aprs.get() {
+            self.aprs.set(*c);
+            if self.ok() {
+                self.aprs_changed.set(Some(self.now_ms.get()));
+            }
+            self.bump();
+        }
+        self.extra.set_aprs_cfg(c); // as at the mount
+        true
     }
     fn traffic(&self) -> Option<&ferrite_app::aprs_traffic::Traffic> {
         self.extra.traffic()
@@ -2993,6 +3063,15 @@ impl<N: Nor, D: Data> Data for FlashStore<N, D> {
         self.mounted.get() == Mounted::Failed || self.write_err.replace(false)
     }
 
+    fn boot_picture(&self) -> bool {
+        if let Some(p) = self.boot_pic.get() {
+            return p;
+        }
+        let p = self.mounted.get() != Mounted::Failed && self.boot_picture_stored();
+        self.boot_pic.set(Some(p));
+        p
+    }
+
     fn picture_write(&self, w: DataWrite) -> bool {
         // (R15: a picture to send Console writes reads as an empty slot, written over by the next received one)
         self.mounted.get() != Mounted::Failed && !self.raw.get() && self.submit(Job::Pic(w))
@@ -3129,7 +3208,7 @@ mod tests {
     /// The APRS record's payload as it is stored for `cfg`.
     fn aprs_payload(cfg: AprsCfg) -> Vec<u8> {
         let s = Store::mount(SimFlash::new(), NoData);
-        assert!(s.request(Op::AprsCfg(cfg)));
+        assert!(s.set_aprs_cfg(&cfg));
         assert!(block(s.run(Job::AprsSave)));
         let c = settings::latest_of(&s.f, APRS_COPIES, APRS_PAYLOAD).unwrap().unwrap();
         let mut p = vec![0u8; c.len as usize];

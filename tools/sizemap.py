@@ -24,6 +24,7 @@ APP_BASE, APP_SIZE = 0x08003000, 948 * 1024  # firmware/memory.x (ferrite#523; t
 FAST_END = 0x08040000  # zero-wait flash ends at 256 KB (firmware/memory.x)
 BUILDS = {"rx": ("", "ferrite.bin"), "tx": ("tx", "ferrite-tx.bin"), "tx-bench": ("tx-bench", "ferrite-txbench.bin")}
 REGION = {".vector_table": "vectors & tags", ".model_tag": "vectors & tags", ".model_tag_boot": "vectors & tags",
+          ".version_mark": "vectors & tags",
           ".fast_gap1": "fast .text", ".fast_gap2": "fast .text", ".text": "fast .text", ".rodata": "fast .rodata",
           ".fast_ui": ".fast_ui", ".slow_rodata": "slow .rodata", ".slow_text": "slow .text", ".data": "data init"}
 STD = "core (Rust std)"
@@ -482,7 +483,7 @@ def which_build(img):
 def git_rev():
     try:
         r = run("git", "-C", ROOT, "rev-parse", "--short", "HEAD").strip()
-        dirty = run("git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no").strip()
+        dirty = run("git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no", "--", ":/", ":(top,exclude)tools/size-history.tsv").strip()
         return r + ("+dirty" if dirty else "")
     except Exception:
         return "?"

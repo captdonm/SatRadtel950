@@ -100,6 +100,9 @@ pub fn line<S: ChannelStore>(_app: &App, _st: &S, _dev: &Device, _live: &LiveAll
 }
 
 #[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
+pub fn each_line<S: ChannelStore>(_app: &mut App, _st: &S, _dev: &Device, _live: &LiveAll, _texts: bool, _buf: &mut Line, _f: &mut dyn FnMut(&[u8])) {}
+
+#[cfg(all(feature = "pixel-mirror", not(feature = "screen-readback")))]
 pub fn line_all<S: ChannelStore>(_app: &mut App, _st: &S, _dev: &Device, _live: &LiveAll, _texts: bool, _i: u16, out: &mut Line) -> bool {
     out.clear();
     false
@@ -476,6 +479,9 @@ fn describe<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
         kns(l, "frame ago dark locked", &[app.frames, app.now.wrapping_sub(app.drawn_at), app.dark() as u32, app.locked() as u32]);
         let _ = uwrite!(l, " active={}", letter(app.active) as char);
         keyed_remote_mode(app, cx.live, l);
+        if app.picture_up() {
+            l.push(b" picture=1"); // BOOT-20: the owner's picture is over the screen named above
+        }
         // PWR-24.4: leave, the SIDE1 + SIDE2 hold, thousandths.
         // LINK-19.8: the theme the screen is drawn in (0 7 1 1: 0 dark, 1 daylight, 2 night red, 3 cyberpunk, 4 Colour), so Live
         // View paints a `t` line's `-` (the screen's own background) and its own parts in the radio's colours
@@ -1078,6 +1084,10 @@ fn body<S: ChannelStore>(app: &App, cx: &Cx<S>, d: &mut Desc) {
                         for (k, v) in ["name", "dist", "dir", "more"].into_iter().zip(&s.about) {
                             kq(l, k, v.as_bytes());
                         }
+                        // "Slot A or B?" up: the one marked
+                        if m.ask != 0 {
+                            l.push(if m.ask == 1 { b" ask=A" } else { b" ask=B" });
+                        }
                     }
                     None => kn(l, "position", 0),
                 }
@@ -1279,7 +1289,7 @@ fn sat_lines(app: &App, s: &screens::sat::SatScr, d: &mut Desc) {
             State::NoClock => b"no-clock",
         };
         kq(l, "state", st);
-        kns(l, "done all passes alarm picker", &[sh.done as u32, sh.all as u32, sh.rows as u32, app.sat.alarm_lead as u32, s.picker as u32]);
+        kns(l, "done all passes alarm picker", &[sh.done as u32, sh.all as u32, sh.rows as u32, app.sat_data().alarm().map_or(0, |_| app.sat.alarm_lead as u32), s.picker as u32]);
     }
     // SAT-22: the satellite's options, as the options pages give theirs
     if s.opt != 0 {
@@ -1506,6 +1516,8 @@ fn ask(d: &mut Desc, what: &[u8], tail: &[u8], text: &[u8]) {
 fn slot_word(l: &mut Line, s: u8) {
     if (s as usize) < SLOTS {
         let _ = uwrite!(l, " slot={}", letter(s) as char);
+    } else if s == crate::sat::SAT_SLOT {
+        l.push(b" slot=SAT");
     } else {
         l.push(b" slot=HF");
     }

@@ -1,13 +1,7 @@
-//! Home on a landscape screen (the RM-08's 320 x 240, a mobile; the parked mock-up in ~/Code/rm08/mock): two slots as
-//! equal rows, each with its frequency (or channel name) large, and the third as one line along the bottom. The keys
-//! are home's own ([`crate::screens::home`]); only the drawing differs. [`crate::screens::home`]'s render hands over here when the
-//! screen is wider than tall, a constant, so the RT-950's build never has this code.
-//!
-//! The rows are A and B, C the strip; while C is active it takes B's row and B the strip, so the active slot always
-//! has a row (the portrait's large card). Each row is drawn whole, off-screen in bands (DISP-25), when anything on it
-//! changed. Mode and power sit at a fixed size and place at the row's right, under the state, so a long name never
-//! shrinks them. Along a row's bottom, the S-meter (the large card's bars, HOME-6, with the held peak) and the tone
-//! and shift at the right; only the segments that change are drawn, as on the large card.
+//! Home on a landscape screen (the RM-08's 320 x 240, a mobile): A and B as two equal rows, each with its frequency
+//! (or channel name) large, and C, the data receiver, as one line along the bottom ([`c_strip`]). The keys are home's
+//! own ([`crate::screens::home`]); only the drawing differs. Each row is drawn whole, off-screen in bands (DISP-25),
+//! when anything on it changed.
 //!
 //! The layouts (HOME-3): watch (0) is the rows; watch + activity (2) is the rows too, each with its last minute in
 //! the meter's place (a bar per 1.2 s heard, as the portrait cards have them); single + scope (1) has its own page
@@ -21,7 +15,6 @@
 use crate::screens::shared::*;
 use crate::screens::Cx;
 use crate::aprs::Holder;
-use crate::aprs_card::AprsCard;
 use crate::chan::ChannelStore;
 use crate::screens::land::fit_whole;
 use crate::slot::{self, card_tone, mode_chip, shift_chip, shift_text, STEPS};
@@ -42,42 +35,10 @@ const HEAD_BASE: i32 = 38 + w::TOP_DY;
 /// Where the header's text starts: clear of the slot letter.
 const HEAD_X: i32 = 30;
 
-/// The strip's height, along the hint bar.
-const STRIP_H: i32 = 24;
-/// The rows: from under the status bar to the strip, 2 px apart.
-const ROW_TOP: i32 = w::SBAR_H + 2;
-pub(crate) const ROW_H: i32 = (w::HINT_Y - STRIP_H - ROW_TOP - 4) / 2;
 /// The right column: the state, then mode and power, at a fixed place.
 pub(crate) const RIGHT_X: i32 = W - 96;
-/// The meter (or the last minute) along a row's bottom: its left edge and its top below the row's; the large card's
-/// bars sized for the row, 6 px on an 8 px pitch (160 px), so the tone and shift have the rest.
-pub(crate) const METER_X: i32 = 12;
-pub(crate) const METER_SEG: i32 = if LARGE { 4 } else { 6 }; // Large: room beside it for the bigger tone and shift
-const METER_W: i32 = w::METER_SEGS as i32 * (METER_SEG + 2);
-/// The tone and shift, right of the meter to the row's edge.
-pub(crate) const INFO_X: i32 = METER_X + METER_W + 8;
 /// The single + scope page's meter: its left edge and top.
 pub(crate) const SINGLE_METER: (i32, i32) = (8, 136);
-
-/// The slot along the bottom while `active` is: C, or B while C is active.
-#[inline(always)]
-pub(crate) fn strip_slot(active: u8) -> u8 {
-    if active == 2 {
-        1
-    } else {
-        2
-    }
-}
-
-/// Slot `s`'s place while `active` is: (y, height) of its row (A first), or of the strip.
-#[inline(always)]
-pub(crate) fn place(s: u8, active: u8) -> (i32, i32) {
-    if s == strip_slot(active) {
-        (w::HINT_Y - STRIP_H, STRIP_H)
-    } else {
-        (ROW_TOP + (s > 0) as i32 * (ROW_H + 2), ROW_H)
-    }
-}
 
 /// A box over home went (the quick menu, HOME-17; a shortcut's popup, HOME-8): the rows (and the strip) it covered
 /// are marked new, so the render that follows draws each whole in bands, straight from the box to home (DISP-25).
@@ -88,29 +49,7 @@ pub(crate) fn uncover(app: &mut App, (y, h): (i32, i32)) -> bool {
     if !matches!(app.home_layout(), 0 | 2) {
         return false; // single + scope, Low Power Mode's page
     }
-    m_uncover(app, (y, h)) // the mobile face (the drive view's is drive.rs's own, asked first)
-}
-
-/// A row's header: the head text (the holder's word first on the APRS slot), the state, the reading on its tag (S
-/// or dBm), the clarifier or the APRS priority beside it and its colour, a wide state (a tone hint, a long state) in
-/// place of the state; the tag's box, as wide as the widest reading so a new reading redraws the tag alone.
-struct Head {
-    head: Buf<32>,
-    state: &'static str,
-    sc: u16,
-    sig: Buf<12>,
-    clr: Buf<16>,
-    clr_c: u16,
-    wide: Buf<24>,
-    tag_w: i32,
-}
-
-impl Head {
-    /// The state is a tag (RX, TX, MON, WFM; muted while receiving the RX tag), drawn in its own box at the right.
-    #[inline(always)]
-    fn tagged(&self) -> bool {
-        self.wide.is_empty() && matches!(self.state, "RX" | "TX" | "MON" | "WFM" | "RX muted")
-    }
+    m_uncover(app, (y, h)) // the mobile face
 }
 
 pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
@@ -120,282 +59,12 @@ pub(super) fn render(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl Channel
     mobile(app, lcd, cx);
 }
 
-/// The strip along the bottom (the drive view's, [`crate::screens::drive`]): C, or B while C is active. Drawn whole
-/// when anything on it changed; the same slot with the same badge again, only its texts' line.
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-pub(super) fn strip_row(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
-    let act = app.home_layout() == 2;
-    let dbm = app.set.smeter_dbm;
-    let a = app.active.min(SLOTS as u8 - 1);
-    let s = strip_slot(a);
-    let p = s as usize;
-    // HOME-13: while the knob turns only the active slot follows; the others wait in place
-    if app.held(R_FRAME + p) {
-        return;
-    }
-    let (y, h) = place(s, a);
-    let live = cx.live;
-    let lv = live.slots[p];
-    let (state, sc) = app.state(s, live);
-    let kind = crate::screens::home::card_kind(app, s);
-    let active = s == a;
-    let cfg = app.card_cfg(s, *app.slots[p].cfg(), live, cx.store); // SCAN-28: a channel scan's stop
-    // The header's text (HOME-4, HOME-5): a split's TX frequency in the band's place; the clarifier (VFO-22) or who
-    // wins the shared chip (APRS-21) beside the state; a tone hint (TSRCH-13) or a long state in its place.
-    let mut head = Buf::<32>::new();
-    app.head_text(s, live, cx.store, &mut head);
-    if cfg.split && !lv.scanning && kind == 0 {
-        let n = head.as_bytes().iter().position(|&c| c == b' ').unwrap_or(head.len());
-        let mut hd = Buf::<32>::new();
-        hd.push(&head.as_bytes()[..n]);
-        hd.push(" \u{b7} TX ".as_bytes());
-        hd.push(slot::mhz3(cfg.offset.max(0) as Freq10).as_bytes());
-        head = hd;
-    }
-    let aprs = app.aprs_slot(s);
-    let tagged = matches!(state, "RX" | "TX" | "MON" | "WFM");
-    let (mut clr, mut clr_c) = (Buf::<16>::new(), AMBER);
-    if let Some((t, ab)) = app.aprs_priority().filter(|_| aprs) {
-        clr.set(t.as_bytes());
-        clr_c = if ab { AMBER } else { SUB };
-    } else if app.slots[p].clar != 0 && !lv.scanning && (tagged || state == "idle") {
-        slot::clar_text(app.slots[p].clar, &mut clr);
-    }
-    let mut wide = Buf::<24>::new();
-    if wide_state(state, &lv, cfg.rx_tone, &mut wide) {
-    } else if state.len() > 8 && state != "RX muted" {
-        wide.set(state.as_bytes());
-    }
-    // the reading while the squelch is open (SQL-12.3: dBm when 0 7 3 1 says so)
-    let sig = match () {
-        _ if !lv.squelch_open || kind != 0 => Buf::new(),
-        _ if dbm => w::dbm_text(lv.rssi),
-        _ => Buf::from(w::s_text(lv.rssi).as_bytes()),
-    };
-    let muted_w = if state == "RX muted" { text4_width(b"Muted", &BODY) + 6 } else { 0 };
-    let tag_w = text4_width(if dbm { b"-127 dBm".as_slice() } else { b"+60" }, &BODY_B) + 6 + muted_w + text4_width(b"MON", &BODY_B) + 10;
-    let hd = Head { head, state, sc, sig, clr, clr_c, wide, tag_w };
-    // the name or frequency; a scan's hits and last hit (HOME-4.1)
-    let name = app.card_name(s, live, cx.store);
-    let shown = app.shown_freq(s, live);
-    let f = app.label(s, shown);
-    let (mut mode, mut tone, mut shift) = (Buf::<16>::new(), Buf::<16>::new(), Buf::<16>::new());
-    mode_chip(&cfg, &mut mode);
-    card_tone(&cfg, &mut tone);
-    shift_chip(&cfg, &mut shift);
-    let mut power = Buf::<16>::from(crate::screens::transmit::power_name(app, s).as_bytes());
-    let mut pc = if crate::screens::transmit::tx_block(app, s).is_some() { AMBER } else { TEXT };
-    let mut info = two(tone.as_bytes(), shift.as_bytes(), W - 12 - INFO_X);
-    if lv.scanning {
-        power.clear();
-        let _ = ufmt::uwrite!(power, "{} hits", lv.hits);
-        pc = TEXT;
-        info.clear();
-        if lv.hits > 0 && lv.last_hit != shown {
-            info.push(b"last ");
-            let hn = app.hit_name(s, live, cx.store);
-            if hn.is_empty() {
-                info.push(w::freq3(lv.last_hit).as_bytes());
-            } else {
-                info.push(hn.as_bytes());
-            }
-        }
-    }
-    // the broadcast's report (BCR-26) and the APRS slot's texts (APRS-17), when the slot shows them
-    let bc = (kind == 2).then(|| crate::screens::home::bcast_shown(app, live, s));
-    let fm = fm_text(app, s);
-    let ak = if kind == 1 { app.aprs_card_as(cx.store.data(), false) } else { None };
-    let border = if state == "TX" {
-        RED
-    } else if active {
-        BLUE
-    } else if state == "RX" || state == "RX muted" {
-        GREEN
-    } else {
-        LINE
-    };
-    // drawn whole when anything on it changed (the badge with the geometry: its line and badge stay while only its
-    // texts change)
-    let geom = Mix::new().h(&(s, y, kind, true)).h(&(act, border)).h(&active).get() | 1;
-    let head_k = Mix::new().h(&hd.head).h(&(state, hd.clr, hd.wide)).h(&(hd.clr_c, active, hd.tag_w)).get();
-    let tag_k = if hd.tagged() { Mix::new().h(&(state, hd.sig, sc)).get() } else { 0 };
-    let main_k = Mix::new().h(&(name, f, mode, info)).h(&(power, pc, Buf::<12>::new())).get();
-    let key = Mix::new()
-        .h(&geom)
-        .h(&(head_k, tag_k, main_k, border))
-        .h(&fm)
-        .h(&bc.as_ref().map(|b| ((b.0, b.3), (b.4, b.5, b.2))))
-        .h(&ak.as_ref().map_or(0, aprs_key))
-        .get();
-    let fresh = app.drawn.hash[R_FRAME + p] == 0 || app.drawn.card[p] != geom;
-    if !fresh && !app.dirty(R_FRAME + p, key) {
-        return;
-    }
-    let draw = |b: &mut canvas::Band| {
-        b.fill(0, y, W, h, BG);
-        match &ak {
-            Some(k) => aprs_line(b, y, s, &hd, k, active),
-            None => {
-                // a scan's hits and last hit, a broadcast's RDS text, else the header's text
-                let mut scan = Buf::<48>::new();
-                if lv.scanning {
-                    scan.push(power.as_bytes());
-                    if !info.is_empty() {
-                        scan.push(" \u{b7} ".as_bytes());
-                        scan.push(info.as_bytes());
-                    }
-                }
-                let rest = match bc.as_ref().map(|b| &b.3) {
-                    _ if lv.scanning => scan.as_bytes(),
-                    Some(t) if !t.is_empty() => t.as_bytes(),
-                    _ => hd.head.as_bytes(),
-                };
-                strip(b, y, s, &hd, &name, (kind == 2).then_some(&fm), rest, f, active)
-            }
-        }
-    };
-    if !fresh {
-        canvas::banded_part(lcd, 28, y + 4, W - 38, 17, BG, draw); // (the badge and the line cut off: as they are)
-    } else {
-        canvas::banded(lcd, 0, y, W, h, BG, draw);
-    }
-    // what the strip shows now, as drawn
-    app.drawn.card[p] = geom;
-    app.drawn.hash[R_FRAME + p] = key;
-    (app.drawn.hash[R_HEAD + p], app.drawn.hash[R_INFO + p], app.drawn.hash[R_FREQ + p]) = (head_k, tag_k, main_k);
-    app.drawn.meter[p] = None;
-    app.drawn.hash[R_SUB + p] = 0;
-}
-
-/// The APRS card's texts in one hash: a change redraws the row (or the strip).
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-fn aprs_key(k: &AprsCard) -> u32 {
-    Mix::new()
-        .h(&(k.right, k.line, k.next, k.soon))
-        .h(&(k.countdown, k.right_warn, k.line_warn, k.next_warn))
-        .h(&(k.next_timed, k.unread, k.unread_from, k.fate))
-        .h(&(k.fate_warn, k.bottom, k.bottom_warn, k.fix_note))
-        .h(&(k.power, k.rows_n, k.holder as u8))
-        .h(&(k.counts, k.rows))
-        .get()
-}
-
 /// "100.5": a broadcast slot's frequency in MHz (BCR-26).
 #[inline(always)] // only in the landscape render: nothing of it in a portrait build
 fn fm_text(app: &App, s: u8) -> Buf<8> {
     let mut fb = Buf::<8>::new();
     crate::screens::fm::fm_mhz((app.tuned_freq(s) / 1000) as u16, &mut fb);
     fb
-}
-
-/// "T 100.0  +5M": two values with two spaces between where they fit in `wd`, else one.
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-fn two(a: &[u8], b: &[u8], wd: i32) -> Buf<36> {
-    let mut t = Buf::<36>::new();
-    for gap in [&b"  "[..], b" "] {
-        t.clear();
-        t.push(a);
-        if !b.is_empty() {
-            if !t.is_empty() {
-                t.push(gap);
-            }
-            t.push(b);
-        }
-        if text4_width(t.as_bytes(), &BODY) <= wd {
-            break;
-        }
-    }
-    t
-}
-
-
-/// The strip's right: the state ("Muted" left of RX while both), nothing while idle; its width.
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-fn strip_state(b: &mut canvas::Band, y: i32, hd: &Head) -> i32 {
-    let state = hd.state;
-    if state == "idle" && hd.wide.is_empty() {
-        return 0;
-    }
-    let t: &[u8] = if !hd.wide.is_empty() { hd.wide.as_bytes() } else if state == "RX muted" { b"RX" } else { state.as_bytes() };
-    let c = if state == "RX muted" { GREEN } else { hd.sc };
-    let tw = text4_width(t, &BODY_B);
-    w::field(b, W - 10 - tw, tw, y + 4, y + 21, y + 17, t, &w::st(&BODY_B, c, BG, Align::Right));
-    if state == "RX muted" {
-        let mw = text4_width(b"Muted", &BODY);
-        w::field(b, W - 10 - tw - 6 - mw, mw, y + 4, y + 21, y + 17, b"Muted", const { &w::st(&BODY, AMBER, BG, Align::Left) });
-        return tw + 6 + mw;
-    }
-    tw
-}
-
-/// The slot along the bottom: its letter, its name or frequency (a broadcast's MHz), then `rest` (its header, a
-/// scan's hits and last hit, a broadcast's RDS text), its state.
-#[allow(clippy::too_many_arguments)]
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-fn strip(b: &mut canvas::Band, y: i32, s: u8, hd: &Head, name: &Buf<16>, fm: Option<&Buf<8>>, rest: &[u8], f: Freq10, active: bool) {
-    b.fill(0, y, W, 1, LINE);
-    w::badge(b, 8, y + 4, s, active, BG);
-    let mut what = if !name.is_empty() {
-        Buf::<16>::from(name.as_bytes())
-    } else if let Some(m) = fm {
-        Buf::<16>::from(m.as_bytes())
-    } else {
-        Buf::<16>::from(w::freq3(f).as_bytes())
-    };
-    if fm.is_some() && name.is_empty() {
-        what.push(b" MHz");
-    }
-    let ww = text4_width(what.as_bytes(), &BODY_B);
-    w::field(b, 28, ww, y + 4, y + 21, y + 17, what.as_bytes(), const { &w::st(&BODY_B, TEXT, BG, Align::Left) });
-    let sw = strip_state(b, y, hd);
-    let hx = 28 + ww + 10;
-    let room = W - 10 - sw - 10 - hx;
-    if room > 0 {
-        w::field(b, hx, room, y + 4, y + 21, y + 17, fit_whole(rest, &BODY, room), const { &w::st(&BODY, SUB, BG, Align::Left) });
-    }
-}
-
-/// The APRS slot along the bottom (APRS-17, the small card's facts): its letter, the holder in C's colour, its fact
-/// ("14 heard") or, with beacons beside APRS mode or KISS, their countdown ("Beacon in 5m", APRS-17.2.1), the small
-/// card's line in what is left ("Last VE7ABC-9 · 2 min"), and the state at the right while it isn't idle.
-#[inline(always)] // only in the landscape render: nothing of it in a portrait build
-fn aprs_line(b: &mut canvas::Band, y: i32, s: u8, hd: &Head, k: &AprsCard, active: bool) {
-    b.fill(0, y, W, 1, LINE);
-    w::badge(b, 8, y + 4, s, active, BG);
-    let holder = k.holder.name().as_bytes();
-    let hw = text4_width(holder, &BODY_B);
-    w::field(b, 28, hw, y + 4, y + 21, y + 17, holder, const { &w::st(&BODY_B, VIOLET, BG, Align::Left) });
-    let sw = strip_state(b, y, hd);
-    // the fact, or the beacon's countdown
-    let next_here = k.holder != Holder::Beacon && !k.next.is_empty();
-    let mut fact = Buf::<24>::new();
-    let (fc, ff): (u16, &'static Font4) = if next_here {
-        if k.next_timed {
-            fact.push(if k.next.as_bytes() == b"soon" { b"Beacon ".as_slice() } else { b"Beacon in " });
-        }
-        fact.push(k.soon.as_bytes());
-        (if k.next_warn { AMBER } else { VIOLET }, &BODY)
-    } else {
-        if k.countdown {
-            fact.push(b"Beacon in ");
-        }
-        fact.push(k.right.as_bytes());
-        (if k.right_warn { AMBER } else if k.countdown { VIOLET } else { TEXT }, &BODY_B)
-    };
-    // the fact first (the holder's own: "14 heard", "1 page", the countdown), then the line in what is left
-    let fw = text4_width(fact.as_bytes(), ff);
-    let fx = 28 + hw + 10;
-    w::field(b, fx, fw, y + 4, y + 21, y + 17, fact.as_bytes(), &w::st(ff, fc, BG, Align::Left));
-    let hx = fx + fw + 10;
-    let room = W - 10 - sw - if sw > 0 { 10 } else { 0 } - hx;
-    if room > 0 {
-        let lc = if k.line_warn { AMBER } else { SUB };
-        let mut l = k.line.as_bytes();
-        if text4_width(l, &BODY) > room {
-            l = l.strip_prefix(b"Last ").unwrap_or(l);
-        }
-        w::field(b, hx, room, y + 4, y + 21, y + 17, fit_whole(l, &BODY, room), &w::st(&BODY, lc, BG, Align::Left));
-    }
 }
 
 /// Single + scope in landscape (HOME-3, HomeB): the active slot's header, its frequency large with mode and power
@@ -653,8 +322,9 @@ fn single(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
 // as home has no hint bar here (the keys are printed on the front panel). Read at arm's length: the frequency in
 // 58 px (46 where that doesn't fit) without the 10 Hz digits, mode and power in 16 px bold beside it, under it one
 // 18 px line (the channel number or VFO, the name or band, then tone and offset or the state). The state is a pill at
-// the row's top right (RX with the reading); a transmitting row turns red. Each row is drawn whole when anything on
-// it changed, the pill alone when only it did.
+// the row's top right (RX with the reading); a transmitting row turns red. Between the digits and the second line, the
+// S-meter's bars (layout 0) or the last minute (layout 2). Each row is drawn whole when anything on it changed, the
+// pill or the meter alone when only it did.
 
 /// The rows: A under the status bar, a 1 px line, B down to the strip.
 pub(crate) const M_TOP: i32 = w::SBAR_H;
@@ -818,7 +488,7 @@ fn m_gather(app: &mut App, cx: &Cx<impl ChannelStore>, s: u8, a: u8) -> MRow {
     };
     let mut digits = m_freq(f);
     let fl = f & !ferrite_core::freq::NAMED;
-    // (an 8.33 kHz step's frequency by its frequency, 0 7 3 4: always with them, VFO-18.3)
+    // (an 8.33 kHz step's frequency by its frequency, 0 7 3 5: always with them, VFO-18.3)
     let mut full = (f & ferrite_core::freq::NAMED == 0 && (!fl.is_multiple_of(10) || cfg.step == crate::slot::STEP_833)).then_some(f);
     // the state: a tag's in the pill (with the reading while the squelch is open), the others on the second line
     let sig = match () {
@@ -1185,11 +855,56 @@ fn m_act(lcd: &mut canvas::Band, y: i32, s: u8, bits: u32, bg: u16) {
     });
 }
 
-/// The rows, each drawn whole when anything on it changed, the pill alone when only it did.
+/// The watch layout's S-meter (HOME-6): its left edge (under it the second line's text starts too) and its top below
+/// the row's, in the rows between the frequency's box and the second line (watch + activity's last minute there).
+pub(crate) const M_METER: (i32, i32) = (M_BAR + 8, M_BASE.0 + 4);
+
+/// The meter's (lit, squelch open, peak) for a row, None where it has none: a transmitting, off, broadcast or APRS
+/// slot, and with 0 7 3 1 on dBm (the number is on the pill, SQL-12.3).
+#[inline(always)]
+fn m_meter_now(app: &App, live: &ferrite_core::msg::LiveAll, r: &MRow) -> Option<(u8, bool, u8)> {
+    if r.tx || r.kind != 0 || app.set.smeter_dbm {
+        return None;
+    }
+    let lv = &live.slots[r.s as usize];
+    let lit = w::meter_level(lv.rssi);
+    Some((lit, lv.squelch_open, app.meter_peak(r.s, live, lit)))
+}
+
+/// The meter at row top `y`: only the segments that changed since `old` (HOME-7); None: gone, its rows cleared.
+#[inline(never)] // one copy: drawn alone and in the whole row
+fn m_meter(lcd: &mut canvas::Band, y: i32, old: Option<(u8, bool, u8)>, now: Option<(u8, bool, u8)>, bg: u16) {
+    let (x, y) = (M_METER.0, y + M_METER.1);
+    match now {
+        // night red's solid selected row, in black as its text: a lit segment whole, an empty one its foot, the peak
+        // a stripe (the shared meter's colours are the ground's red there)
+        Some((lit, _, peak)) if bg == TEXT => canvas::banded(lcd, x, y, w::METER_W, 8, bg, |b| {
+            for i in 0..w::METER_SEGS {
+                let sx = x + i as i32 * 10;
+                if i < lit {
+                    b.fill(sx, y, 8, 8, BG);
+                } else {
+                    b.fill(sx, y + 6, 8, 2, BG);
+                    if peak > lit && i + 1 == peak {
+                        b.fill(sx + 2, y, 4, 8, BG);
+                    }
+                }
+            }
+        }),
+        Some((lit, on, peak)) => {
+            let old = old.filter(|o| o.1 == on).map(|(l, _, k)| (l, k));
+            w::meter_peak(lcd, x, y, old, (lit, peak), if on { GREEN } else { DIM }, bg);
+        }
+        None => lcd.fill(x, y, w::METER_W, 8, bg),
+    }
+}
+
+/// The rows, each drawn whole when anything on it changed, the pill or the meter alone when only it did.
 #[inline(always)] // only in the landscape render: nothing of it in a portrait build
 fn mobile(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
     let a = app.active.min(SLOTS as u8 - 1);
     let act = app.home_layout() == 2;
+    let live = cx.live;
     // DISP-29: the selected row first, where the eye goes
     for s in if a == 1 { [1u8, 0] } else { [0, 1] } {
         let p = s as usize;
@@ -1210,11 +925,15 @@ fn mobile(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
         let bits = if act && r.kind != 3 { Some(app.radio.act[p]) } else { None };
         let akey = Mix::new().h(&bits).get() | 1;
         let bg = m_bg(&r);
+        let meter = if act { None } else { m_meter_now(app, live, &r) };
         if app.dirty(R_FRAME + p, key) {
             canvas::banded(lcd, 0, y, W, if s == 0 { M_ROW + 1 } else { M_ROW }, BG, |b| {
                 m_draw(b, y, &r);
                 if let Some(bits) = bits {
                     m_act(b, y, s, bits, bg);
+                }
+                if meter.is_some() {
+                    m_meter(b, y, None, meter, bg);
                 }
                 if s == 0 {
                     b.fill(0, y + M_ROW, W, 1, LINE);
@@ -1225,6 +944,7 @@ fn mobile(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
             app.drawn.hash[R_SUB + p] = akey;
             app.drawn.hash[R_HEAD + p] = lkey;
             app.drawn.hash[R_FREQ + p] = fkey;
+            app.drawn.meter[p] = meter;
             continue;
         }
         if app.dirty(R_FREQ + p, fkey) {
@@ -1258,17 +978,20 @@ fn mobile(app: &mut App, lcd: &mut canvas::Band, cx: &Cx<impl ChannelStore>) {
         if let Some(bits) = bits.filter(|_| app.dirty(R_SUB + p, akey)) {
             m_act(lcd, y, s, bits, bg);
         }
+        if app.drawn.meter[p] != meter {
+            m_meter(lcd, y, app.drawn.meter[p], meter, bg);
+            app.drawn.meter[p] = meter;
+        }
     }
 }
 
-/// Home's strip is up in the hint bar's place: the mobile face on home (not the single + scope page, the drive view,
+/// Home's strip is up in the hint bar's place: the mobile face on home (not the single + scope page,
 /// Low Power Mode's page) with no toast over it.
 #[inline(always)]
 pub(crate) fn strip_here(app: &App) -> bool {
     matches!(app.screen, crate::Screen::Home)
         && !app.toast_shown()
         && !app.lpm_home()
-        && !app.drive_view()
         && matches!(app.home_layout(), 0 | 2)
 }
 

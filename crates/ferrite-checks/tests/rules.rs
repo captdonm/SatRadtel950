@@ -371,7 +371,7 @@ fn channels_are_read_on_demand() {
     assert!(per_channel.is_empty(), "no per-channel field: {per_channel:?}");
     assert!(body.contains("lists: RefCell<[Members; 3]>"), "the slots' member lists");
     let members = code(&root().join("crates/ferrite-store/src/members.rs"));
-    assert!(members.contains("pub nums: [u16; ZONE_CAP as usize],"), "a list holds a zone's channels at most");
+    assert!(members.contains("nums: [u8; ZONE_CAP as usize / 2 * 3],"), "a list holds a zone's channels at most, 12 bits each");
     assert!(!body.contains("Channel;") && !body.contains("[Channel"), "no channel array in the store");
 }
 
@@ -527,6 +527,18 @@ fn ui_folders_are_the_uis() {
     }
 }
 
+/// SAFE-8, SAFE-8.8: the RT-950 Pro runs the independent watchdog; the RM-08 never does: its way into the bootloader is
+/// a jump with no reset, which that watchdog would outlive and cut the update short.
+#[test]
+fn only_the_rt950_runs_the_watchdog() {
+    let of = |f: &str| code(&root().join(BOARD).join(f));
+    assert!(of("rt950.rs").contains("pub const WATCHDOG: bool = true;"));
+    assert!(of("rm08.rs").contains("pub const WATCHDOG: bool = false;"));
+    let main = code(&root().join("firmware/src/main.rs"));
+    assert!(main.contains("if board::WATCHDOG {\n        hal::wdt::start();\n    }"), "started only where the board says");
+    assert_eq!(main.matches("wdt::start()").count(), 1);
+}
+
 /// The RM-08 transmits (dry-only lifted Dec 15, 2026, Alex's call): its transmit enable PE6 is named only by its
 /// board, raised only through `board::tx_enable` with a TX select by the Radio task's path machine, and the GPIO
 /// layer's one way up (`Pin::set`) still checks `DRY_LOW` first (empty on both boards now).
@@ -552,5 +564,18 @@ fn exclusive_modes_unread_the_slots() {
         let at = src.find(&format!("\n        if self.{m}.is_some() {{\n")).unwrap_or_else(|| panic!("{m}: its branch in tick()"));
         let first = src[at + 1..].lines().nth(1).unwrap().trim();
         assert!(first.starts_with("self.unread(0)") || first.starts_with("self.unread_slots(0)"), "{m} reads no slot, its branch starts: {first}");
+    }
+}
+
+/// The build stamp's "+" means changed sources. On main an image's build adds its line to the size log
+/// (`tools/sizelog.py`), so whatever makes a stamp leaves that file out: else the second image of a commit was
+/// stamped "+", and `tools/mkffw.sh` refused the pair (the release job on main, Dec 30, 2026).
+#[test]
+fn the_size_log_never_marks_a_build_as_changed() {
+    for f in ["crates/ferrite-core/build.rs", "tools/remote.sh", "tools/bench.py", "tools/uitest.py", "tools/buildreport.py", "tools/sizemap.py", "tools/sizelog.py"] {
+        let src = std::fs::read_to_string(root().join(f)).unwrap();
+        for l in src.lines().filter(|l| l.contains("--porcelain")) {
+            assert!(l.contains("tools/size-history.tsv"), "{f}: {}", l.trim());
+        }
     }
 }

@@ -24,6 +24,8 @@ use ferrite_app::data::Data;
 
 /// A key for "every channel" (the All view): not a zone, not "no zone", not Local.
 pub const ALL: ZoneId = 0xFFFD;
+/// Channel records to a flash read in a pass over many ([`FlashStore::each_ch`]).
+const CH_RUN: u16 = 6;
 /// A list no zone has, and a record with no channel.
 pub const FREE: ZoneId = 0xFFFC;
 
@@ -81,22 +83,48 @@ pub struct Members {
     pub zone: ZoneId,
     pub n: u16,
     pub over: bool,
-    pub nums: [u16; ZONE_CAP as usize],
+    /// Two numbers in three bytes (a channel number is under 4,096).
+    nums: [u8; ZONE_CAP as usize / 2 * 3],
 }
 
 impl Members {
-    pub const EMPTY: Members = Members { zone: FREE, n: 0, over: false, nums: [0; ZONE_CAP as usize] };
+    pub const EMPTY: Members = Members { zone: FREE, n: 0, over: false, nums: [0; ZONE_CAP as usize / 2 * 3] };
 
     /// An empty list for `zone`, built as all zeros and then given its zone: copied from [`Members::EMPTY`] it was a
     /// 518-byte constant in slow flash (flash audit, Nov 1, 2026).
     pub fn empty(zone: ZoneId) -> Members {
-        let mut m = Members { zone: 0, n: 0, over: false, nums: [0; ZONE_CAP as usize] };
+        let mut m = Members { zone: 0, n: 0, over: false, nums: [0; ZONE_CAP as usize / 2 * 3] };
         m.zone = zone;
         m
     }
 
+    /// The `i`th number, and `v` put there.
+    fn at(&self, i: usize) -> u16 {
+        let b = &self.nums[i / 2 * 3..][..3];
+        if i.is_multiple_of(2) { b[0] as u16 | (b[1] as u16 & 15) << 8 } else { b[1] as u16 >> 4 | (b[2] as u16) << 4 }
+    }
+
+    fn put(&mut self, i: usize, v: u16) {
+        const { assert!(MAX_CHANNELS <= 1 << 12 && ZONE_CAP.is_multiple_of(2)) };
+        let b = &mut self.nums[i / 2 * 3..][..3];
+        if i.is_multiple_of(2) {
+            (b[0], b[1]) = (v as u8, b[1] & 0xF0 | (v >> 8) as u8);
+        } else {
+            (b[1], b[2]) = (b[1] & 15 | (v << 4) as u8, (v >> 4) as u8);
+        }
+    }
+
     fn find(&self, num: u16) -> core::result::Result<usize, usize> {
-        self.nums[..self.n as usize].binary_search(&num)
+        let (mut lo, mut hi) = (0, self.n as usize);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            match self.at(mid) {
+                v if v == num => return Ok(mid),
+                v if v < num => lo = mid + 1,
+                _ => hi = mid,
+            }
+        }
+        Err(lo)
     }
 
     /// Whether it answers for `zone` now.
@@ -110,15 +138,19 @@ impl Members {
                 self.over = true;
                 return;
             }
-            self.nums.copy_within(i..self.n as usize, i + 1);
-            self.nums[i] = num;
+            for k in (i..self.n as usize).rev() {
+                self.put(k + 1, self.at(k));
+            }
+            self.put(i, num);
             self.n += 1;
         }
     }
 
     fn remove(&mut self, num: u16) {
         if let Ok(i) = self.find(num) {
-            self.nums.copy_within(i + 1..self.n as usize, i);
+            for k in i + 1..self.n as usize {
+                self.put(k - 1, self.at(k));
+            }
             self.n -= 1;
         }
     }
@@ -129,7 +161,7 @@ impl Members {
     }
 
     pub fn get(&self, i: u16) -> Option<u16> {
-        (i < self.n).then(|| self.nums[i as usize])
+        (i < self.n).then(|| self.at(i as usize))
     }
 }
 
@@ -141,8 +173,23 @@ pub struct At {
     pub num: u16,
 }
 
+/// Cursors for the zones with no list: a scan asks for a channel on each band ahead of where it is while the screen shows
+/// the one it is on, and one cursor went back and forth between them, a record read a step.
+pub(crate) const CURSORS: usize = 3;
+
 impl At {
     pub const NONE: At = At { key: FREE, i: 0, num: 0 };
+
+    /// The cursor once channel `num` has gone from zone key `old` to `new`.
+    fn after(self, num: u16, old: ZoneId, new: ZoneId) -> At {
+        let on = |z: ZoneId| z == self.key || self.key == ALL && z != FREE;
+        match (on(old), on(new)) {
+            (a, b) if self.key == FREE || a == b || num > self.num => self,
+            (true, _) if num == self.num => At::NONE,
+            (true, _) => At { i: self.i - 1, ..self },
+            _ => At { i: self.i + 1, ..self },
+        }
+    }
 }
 
 /// What a zone key means for a channel record's zone: a zone past the last there can be counts as none.
@@ -174,7 +221,9 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 
     /// Channel `num`'s record, if it holds a channel under `key` (a zone, no zone, or [`ALL`]).
     pub(crate) fn member(&self, key: ZoneId, num: u16) -> Option<[u8; CH_LEN]> {
-        if key != ALL || self.sparse() {
+        // most of the records are this key's: the look would be a second read of nearly each
+        let most = key == NO_ZONE && self.loose.get() > MAX_CHANNELS / 2;
+        if key != ALL && !most || self.sparse() {
             let [lo, sq] = self.peek(num);
             if sq == 0xFF || key != ALL && lo != key as u8 {
                 return None;
@@ -216,8 +265,6 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if i >= len {
             return None;
         }
-        let cur = if key == ALL { &self.at_all } else { &self.at_zone };
-        let c = cur.get();
         // (index, number) to walk from, the nearest to `i`: index -1 before number 0, `len` after the last number,
         // or the cursor
         let dist = |p: (i32, i32)| (p.0 - i as i32).unsigned_abs();
@@ -225,7 +272,23 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
         if dist((len as i32, 0)) < dist(from) {
             from = (len as i32, MAX_CHANNELS as i32);
         }
-        if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) < dist(from) {
+        // the nearest cursor on this key; one far off stays where it is
+        let z = &self.at_zone;
+        let far = |c: &Cell<At>| if c.get().key == key { dist((c.get().i as i32, 0)) } else { u32::MAX };
+        let k = (0..CURSORS).min_by_key(|&k| far(&z[k])).unwrap_or(0);
+        let c = if key == ALL { self.at_all.get() } else { z[k].get() };
+        let cur = if key == ALL {
+            &self.at_all
+        } else {
+            // to the front, the one used longest ago out when this isn't near any
+            for j in (1..=if far(&z[k]) > 32 { CURSORS - 1 } else { k }).rev() {
+                z[j].set(z[j - 1].get());
+            }
+            z[0].set(c);
+            &z[0]
+        };
+        if c.key == key && c.num < MAX_CHANNELS && c.i < len && dist((c.i as i32, 0)) <= dist(from) {
+            // (a tie is the cursor's: a list's last channel was as near its end, and that a walk from the last record)
             from = (c.i as i32, c.num as i32);
         }
         if from.0 == i as i32 {
@@ -259,7 +322,37 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
                 return p;
             }
         }
-        (0..num).filter(|&n| self.member(key, n).is_some()).count() as u16
+        // from the nearer end when the total is known: a channel in no zone can have 3,999 before it (LINK-68)
+        let known = key >= MAX_ZONES || self.counts.get(key) != Counts::MANY;
+        let mut n = 0;
+        let mut one = |_: u16, b: &[u8; CH_LEN]| n += (ch_valid(b) && (key == ALL || zkey(ch_zone(b)) == key)) as u16;
+        if num <= MAX_CHANNELS / 2 || !known {
+            self.each_ch(0, num, &mut one);
+            n
+        } else {
+            self.each_ch(num, MAX_CHANNELS, &mut one);
+            self.zone_len_of(key).saturating_sub(n)
+        }
+    }
+
+    /// The channel records `from..to` (no higher than [`MAX_CHANNELS`]) to `f`, [`CH_RUN`] to a flash read: a read each
+    /// is most of what a pass over a full table costs.
+    #[inline(never)] // its buffer in its own frame
+    pub(crate) fn each_ch(&self, from: u16, to: u16, f: &mut dyn FnMut(u16, &[u8; CH_LEN])) {
+        let mut b = [[0xFFu8; CH_LEN]; CH_RUN as usize];
+        let mut num = from;
+        while num < to {
+            // records are back to back only inside a sector
+            let k = CH_RUN.min(to - num).min(CH_PER_SECTOR as u16 - num % CH_PER_SECTOR as u16);
+            let run = &mut b[..k as usize];
+            if !self.ok() || self.f.read(ch_addr(num), run.as_flattened_mut()).is_err() {
+                run.fill([0xFF; CH_LEN]);
+            }
+            for (i, r) in run.iter().enumerate() {
+                f(num + i as u16, r);
+            }
+            num += k;
+        }
     }
 
     /// How many channels are under `key`: [`ALL`], no zone, or a zone.
@@ -290,8 +383,11 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     /// A channel record changed from zone key `old` to `new` ([`FREE`]: no channel): the totals, the zones' counts,
     /// the slot lists and the cursors follow.
     pub(crate) fn note(&self, num: u16, old: ZoneId, new: ZoneId) {
-        self.at_all.set(At::NONE);
-        self.at_zone.set(At::NONE);
+        // the cursors keep their channels, their places moved with it: dropped, each write had the next look walk the list
+        // from its end, and Console's writes under a scan of 4000 took seconds (the link said busy)
+        for c in self.at_zone.iter().chain([&self.at_all]) {
+            c.set(c.get().after(num, old, new));
+        }
         self.cver.set(self.cver.get().wrapping_add(1));
         if old == new {
             return;
@@ -353,8 +449,14 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
     #[inline(never)]
     pub(crate) fn build(&self, k: usize, z: ZoneId) {
         let mut l = Members::empty(z);
-        if self.ok() {
+        // no pass for more loose channels than a list holds, and none past a zone's last channel
+        let n = if z == NO_ZONE { self.loose.get() } else { self.counts.get(z) };
+        l.over = z == NO_ZONE && n > ZONE_CAP;
+        if self.ok() && !l.over {
             for num in 0..MAX_CHANNELS {
+                if l.n == n {
+                    break;
+                }
                 if self.member(z, num).is_some() {
                     l.insert(num);
                 }
@@ -428,6 +530,33 @@ impl<N: Nor, D: Data> FlashStore<N, D> {
 mod tests {
     use super::*;
 
+    /// CHAN-29: the packed list keeps numbers as a plain sorted list does, up to the highest and to a full zone, each
+    /// put in or taken out leaving its neighbours as they were.
+    #[test]
+    fn packed_numbers_as_a_plain_list() {
+        let mut l = Members { zone: 3, ..Members::EMPTY };
+        let mut plain = std::collections::BTreeSet::new();
+        let mut x = 1u32;
+        for step in 0..6_000 {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let n = if step % 97 == 0 { MAX_CHANNELS - 1 } else { (x >> 16) as u16 % MAX_CHANNELS };
+            // fills up first, then hovers about full
+            if step % 3 != 0 && plain.len() < ZONE_CAP as usize {
+                l.insert(n);
+                plain.insert(n);
+            } else if let Some(&m) = plain.iter().nth(n as usize % plain.len().max(1)) {
+                l.remove(m);
+                plain.remove(&m);
+            }
+            assert_eq!(l.n as usize, plain.len());
+            if step % 50 == 0 || step > 5_900 {
+                assert!((0..l.n).map(|i| l.get(i).unwrap()).eq(plain.iter().copied()), "step {step}");
+                assert!(plain.iter().enumerate().all(|(i, &m)| l.pos(m) == Some(i as u16)), "step {step}");
+            }
+        }
+        assert!(plain.len() > ZONE_CAP as usize / 2 && !l.over);
+    }
+
     /// CHAN-36.1: a count keeps 0 to 256 and more, its neighbours untouched; past what it holds it stays at the most.
     #[test]
     fn counts_hold_nine_bits() {
@@ -455,11 +584,11 @@ mod tests {
         for n in [9, 2, 5, 2, 7] {
             l.insert(n);
         }
-        assert_eq!(&l.nums[..l.n as usize], &[2, 5, 7, 9]);
+        assert_eq!((0..l.n).filter_map(|i| l.get(i)).collect::<std::vec::Vec<_>>(), [2, 5, 7, 9]);
         assert_eq!((l.pos(7), l.pos(8), l.get(0), l.get(4)), (Some(2), None, Some(2), None));
         l.remove(5);
         l.remove(6);
-        assert_eq!(&l.nums[..l.n as usize], &[2, 7, 9]);
+        assert_eq!((0..l.n).filter_map(|i| l.get(i)).collect::<std::vec::Vec<_>>(), [2, 7, 9]);
         let mut full = Members { zone: NO_ZONE, ..Members::EMPTY };
         for n in 0..ZONE_CAP {
             full.insert(n * 2);
