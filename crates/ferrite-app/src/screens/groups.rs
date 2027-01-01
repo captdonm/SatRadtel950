@@ -1054,7 +1054,7 @@ fn tell(app: &mut App, t: Tell) {
             crate::chanscan::resume_changed(app); // the lists again: the pause is decided there
         }
         Tell::ToneLevel => app.out.push(RadioCmd::ToneLevel(app.set.tone_level)),
-        Tell::SpkBoost => app.out.push(RadioCmd::SpkBoost(app.set.boost())),
+        Tell::SpkBoost => app.out.push(RadioCmd::SpkBoost(app.boost_now())), // R25: none while a decoder listens
         Tell::Aprs => app.edit_aprs(0, |_, _| {}),
         Tell::BeepVol => app.out.push(RadioCmd::BeepVol(app.set.beep_vol)),
         Tell::Vox => app.send_vox(),

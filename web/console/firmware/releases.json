@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R25",
+   "version": "0.9.21",
+   "build": "411bb3a+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R25.ffw",
+   "notes": "R25: Speaker boost turns itself off while a decoder listens (it cut SSTV pictures) | Faint SSTV decodes to the end on its timing, like a phone app"
+  },
+  {
    "release": "R24",
    "version": "0.9.21",
    "build": "b02de0f+",

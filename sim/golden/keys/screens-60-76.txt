@@ -539,7 +539,7 @@ knob -1    -> =
 
 ## 71 B25 SSTV
 MENU       -> =
-BACK       -> Home | Watch(7); VoxScreen(true)
+BACK       -> Home | Watch(7); VoxScreen(true); SpkBoost(0)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -561,7 +561,7 @@ HASH       -> =
 SIDE1      -> = | Monitor { slot: 0, on: true } | toast "Monitor" "on: tap SIDE1 again"
 SIDE2      -> =
 hold MENU  -> = | toast "No options here" ""
-hold BACK  -> Home | VoxScreen(true); Watch(7)
+hold BACK  -> Home | VoxScreen(true); Watch(7); SpkBoost(0)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -582,7 +582,7 @@ hold 8     -> =
 hold 9     -> =
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
 hold SIDE2 -> =
-PTT        -> Home | TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Watch(7); Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Home | TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Watch(7); SpkBoost(0); Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> =
 knob -1    -> =
 

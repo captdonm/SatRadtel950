@@ -270,6 +270,9 @@ struct Img {
     /// Started by [`Decoder::force`], not a VIS: until two syncs are confirmed (the fit has two points; one can be
     /// the header's tones in a sync window) it gives no lines and gives way to a header (SSTV-2.5).
     forced: bool,
+    /// W8CPT-SpaceOdyssey950 (R25): the lock's hunt gave up (a faint signal: its syncs lost in the noise): the
+    /// frames go on by the timing known, to the picture's end, as a phone app's decoder does, instead of ending it.
+    fly: bool,
 }
 
 /// SSTV-2.2: syncs fitted before the line period follows them: three, so a sender's clock off by a percent (1.5 ms
@@ -279,6 +282,8 @@ const FIT_MIN: f32 = 3.0;
 
 /// SSTV-2.7: syncs missed in a row, the line timing known, before the next one is looked for anywhere.
 const RESYNC_MISSES: u16 = 2;
+/// R25: frames a header's picture hunts for a lost sync before it goes on by its timing.
+const FLY_FRAMES: f32 = 4.0;
 
 /// The receiver.
 pub struct Decoder {
@@ -439,7 +444,7 @@ impl Decoder {
         let per_us = self.rate as f32 / 1e6;
         let start = image_start + (mode.lead_us() as f32 * per_us) as u32;
         let period = mode.frame_us() as f32 * per_us;
-        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None, forced: false };
+        let mut img = Img { mode, frame: 0, start, frac: 0.0, period, per_us, seg: 0, seg_start: 0.0, seg_end: 0.0, win: (0.0, 0.0), sync_n: 0, sync_sum: 0.0, t0: start, fit: Fit::default(), missed: 0, hunt: None, sep: (0.0, 0), sep_bad: 0, lost: None, forced: false, fly: false };
         Self::layout(&mut img);
         self.acc.0.iter_mut().for_each(|c| c.fill(0));
         self.img = Some(img);
@@ -466,6 +471,25 @@ impl Decoder {
             // a forced mode: the first sync places the frames; a lost lock (SSTV-2.7): the next sync places them
             // again, at the frame the time since says
             if let Some((frame, due)) = i.lost {
+                // R25: a picture from its header (not forced) looks 4 frames for the sync, then goes on by the
+                // timing (a faint signal's syncs drown in noise; the picture keeps what it gets): hunted no more
+                if !i.forced && self.n.wrapping_sub(due) as f32 > FLY_FRAMES * i.period {
+                    let k = (self.n.wrapping_sub(due) as f32 / i.period) as u16;
+                    let next = frame.saturating_add(k);
+                    if next < i.mode.frames {
+                        let start = due as f32 + k as f32 * i.period;
+                        // the nominal timing from here: syncs read in noise would fit a false slant
+                        i.period = i.mode.frame_us() as f32 * self.rate as f32 / 1e6;
+                        i.per_us = self.rate as f32 / 1e6;
+                        i.frame = next;
+                        (i.start, i.frac, i.t0) = (start as u32, start - (start as u32) as f32, start as u32);
+                        (i.lost, i.hunt, i.missed, i.fly) = (None, None, 0, true);
+                        i.fit = Fit::default();
+                        Self::layout(i);
+                        self.acc.clear(i.mode.layout);
+                        return;
+                    }
+                }
                 if self.n.wrapping_sub(due) as f32 > 12.0 * i.period {
                     // SSTV-2.4: 12 frames' time without a sync: the signal went
                     self.last = Some((i.mode, i.mode.lines_of(frame.saturating_sub(1)).end, false));
@@ -564,7 +588,9 @@ impl Decoder {
         // the frame's start, samples from t0 (it can be before t0 after a Robot 36 recount)
         let rel_start = i.start.wrapping_sub(i.t0) as i32 as f32 + i.frac;
         // the sync's centre, if most of it was seen: its deviation from the nominal period goes into the fit
-        if i.sync_n as f32 >= 0.6 * len as f32 * i.per_us {
+        if i.fly {
+            // R25: flying on the timing: a sync read in the noise moves nothing
+        } else if i.sync_n as f32 >= 0.6 * len as f32 * i.per_us {
             let x = i.frame as f32;
             let y = rel_start + i.sync_sum / i.sync_n as f32 - nominal * x;
             // a point far off the fit (noise in the window) is left out
@@ -580,7 +606,7 @@ impl Decoder {
         }
         // Robot 36: two frames in a row whose separator says the other parity: the count is a frame out (a forced
         // start, or a missed frame); move it on and fit again (the line's constant takes up the offset)
-        if i.mode.layout == Layout::Robot && i.sep.1 > 0 {
+        if i.mode.layout == Layout::Robot && i.sep.1 > 0 && !i.fly {
             let m = i.sep.0 / i.sep.1 as f32;
             let odd = m > LEADER_HZ as f32;
             if crate::math::abs(m - LEADER_HZ as f32) > 200.0 && odd != (i.frame % 2 == 1) {
@@ -613,14 +639,14 @@ impl Decoder {
         // above, which kept the fit's points from before the slip against a new origin and counted no frame for
         // the time lost: lines many frames apart, every later line a few frames early, no end at the last line).
         let known = i.fit.n >= 4.0 || !i.forced && i.missed >= 3;
-        if i.missed >= RESYNC_MISSES && known && next < i.mode.frames {
+        if i.missed >= RESYNC_MISSES && known && !i.fly && next < i.mode.frames {
             let due = i.start.wrapping_add((i.frac + i.period) as u32);
             (i.lost, i.hunt, i.missed) = (Some((next, due)), Some(0), RESYNC_MISSES.max(3));
             self.acc.clear(i.mode.layout);
             self.img = Some(i);
             return;
         }
-        if next >= i.mode.frames || i.missed >= 12 { // SSTV-2.4: 12 frames in a row without a sync
+        if next >= i.mode.frames || i.missed >= 12 && !i.fly { // SSTV-2.4: 12 frames in a row without a sync (R25: not once flying)
             self.last = Some((i.mode, i.mode.lines_of(i.frame).end, next >= i.mode.frames));
             sink.end(next >= i.mode.frames);
             return;

@@ -61,6 +61,9 @@ pub struct SstvState {
     pub stop: bool,
     /// SSTV-2.6: the slot whose squelch a picture holds open (its monitor latched for it), plus one; 0 none.
     pub held: u8,
+    /// W8CPT-SpaceOdyssey950 (R25): Speaker boost held off while a decoder hears the audio (SSTV's screen, or a
+    /// satellite's decoder): the chip's AF gain feeds the decoder too, and +dB clipped it (pictures cut after a second).
+    pub boost_off: bool,
     /// SSTV-3.2: the picture that just ended (its slot and lines), for the screen until its header says so: the
     /// header's lines are written through the store's queue after its last rows. (0, 0) when none (R16: none is
     /// its lines, 0: slot 0 is a received one since R15).
@@ -202,6 +205,11 @@ impl App {
         self.sstv_prepare(st);
     }
 
+    /// R25: the Speaker boost the chip gets now: the setting, or none while a decoder listens.
+    pub fn boost_now(&self) -> u8 {
+        if self.sstv.boost_off { 0 } else { self.set.boost() }
+    }
+
     /// SSTV wants the DSP task's decoder slot: its screen open, or a satellite's SSTV transponder (SAT-14.1).
     pub fn sstv_wanted(&self) -> bool {
         self.sstv.open || self.sstv.sat
@@ -213,6 +221,12 @@ impl App {
     /// screen left without its BACK (hold BACK goes home from any screen, KEY-5; PTT; Low Power Mode) is closed too:
     /// the watch comes back and its decoder stops.
     pub fn sstv_sat_tick(&mut self, st: &impl ChannelStore) {
+        // R25: no Speaker boost while a decoder listens (its audio is the chip's AF output, as the speaker's)
+        let off = self.sstv.open || self.sat_decoder().is_some();
+        if off != self.sstv.boost_off {
+            self.sstv.boost_off = off;
+            self.out.push(RadioCmd::SpkBoost(self.boost_now()));
+        }
         if self.sstv.open && !core::iter::once(&self.screen).chain(self.back.iter().flatten()).any(|s| matches!(s, crate::Screen::Sstv(_))) {
             self.sstv_close(st);
         }

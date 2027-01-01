@@ -1322,3 +1322,26 @@ fn every_pass_starts_half_duplex_and_high() {
     let pr = t.app.sat_data().prefs(1);
     assert!(!pr.hd && pr.power == 0, "full duplex and Low hold when the rise time moves: {pr:?}");
 }
+
+
+/// R25: Speaker boost is held off while the satellite's SSTV decoder listens (the boosted audio clipped it: pictures
+/// cut after a second), and comes back after.
+#[test]
+fn speaker_boost_is_off_while_sstv_decodes() {
+    let mut t = iss_pass();
+    t.app.set.set_boost(3);
+    let st = PicStore(Pics { writes: core::cell::RefCell::new(Vec::new()), rows: core::cell::Cell::new(0) });
+    t.app.sstv_sat_tick(&st);
+    let _ = t.cmds();
+    t.tap(Key::Digit(5));
+    t.wait(200);
+    t.app.sstv_sat_tick(&st);
+    assert!(t.app.sstv.sat);
+    assert!(t.cmds().contains(&RadioCmd::SpkBoost(0)), "off on the SSTV transponder");
+    assert_eq!(t.app.boost_now(), 0);
+    t.tap(Key::Exit);
+    t.wait(200);
+    t.app.sstv_sat_tick(&st);
+    let c = t.cmds();
+    assert!(c.contains(&RadioCmd::SpkBoost(3)), "back on the pass list: {c:?} {:?} {} {}", t.app.sat_decoder(), t.app.sstv_wanted(), t.app.sstv.boost_off);
+}

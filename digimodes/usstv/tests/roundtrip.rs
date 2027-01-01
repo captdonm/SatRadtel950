@@ -497,3 +497,15 @@ fn a_hold_is_quiet_then_the_header_untouched() {
         }
     }
 }
+
+/// W8CPT-SpaceOdyssey950 (R25): a faint Robot 36 (about 1 dB, its syncs lost in the noise) goes on by its timing to
+/// the end, as a phone app's decoder does: it ended 6 lines in (SSTV-2.4) before.
+#[test]
+fn faint_robot36_keeps_the_whole_picture() {
+    for noise in [5000.0, 6000.0] {
+        let (got, mean, _) = run(&usstv::mode::ROBOT36, 24_000, noise, true);
+        assert_eq!(got.mode, Some("Robot 36"));
+        assert!(got.lines.len() >= 230, "noise {noise}: {} lines", got.lines.len());
+        assert!(mean < 85.0, "noise {noise}: mean {mean}");
+    }
+}
