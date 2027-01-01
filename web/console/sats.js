@@ -8,6 +8,8 @@ export const REC_LEN = 152, INFO_LEN = 16, TPS = 5, SATS_MAX = 32;
 export const NO_DECL = 0x7fff, SSTV0 = 4, Y2000 = 946684800;
 export const VOICE = 0, APRS = 1, BEACON = 2;
 const GROUPS = new Set(["FM Voice", "SSTV", "APRS", "TEVEL2 Group"]);
+// Music beacons (W8CPT): receive-only tune beacons, any SatTrakR group with "Music" in its name.
+export const radioGroup = (g) => GROUPS.has(g) || /music/i.test(g || "");
 
 const satBand = (f) => (f >= 14400000 && f <= 14800000) || (f >= 43000000 && f <= 44000000);
 const rxBand = (f) => (f >= 6400000 && f <= 63000000) || (f >= 75600000 && f <= 130000000);
@@ -127,7 +129,7 @@ export function usable(e) {
   if (e.remove) return "removed from SatTrakR";
   const g = e.group || "";
   if (g.startsWith("Decommissioned")) return "decommissioned";
-  if (!GROUPS.has(g)) return `${g}: a mode the radio doesn't have`;
+  if (!radioGroup(g)) return `${g}: a mode the radio doesn't have`;
   if (g === "SSTV" && !((e.mode || "") + (e.name || "")).includes("SSTV")) return "SSDV (digital pictures), not SSTV";
   if (!e.downlink_mhz) return "no downlink";
   return null;
@@ -218,7 +220,7 @@ export function candidates(list, tles) {
     const active = es.map((e) => String(e.active || "")).join(" ").toLowerCase();
     const name = radioName(es);
     sats.push({ norad, name, aka: aka(es, name), status: active.includes("unknown") ? 2 : 0, tps, entries: es,
-      tle: tles.get(norad), notes, def: es.some((e) => e.on_by_default) });
+      tle: tles.get(norad), notes, def: es.some((e) => e.on_by_default), group: es[0].group || "" });
   }
   return { sats, skipped };
 }

@@ -40,6 +40,10 @@
   .tag { display:inline-block; padding:0 6px; border-radius:4px; font-size:12px; margin-left:4px; }
   .sstv { background:#3b2b00; color:var(--yellow); } .aprs { background:#0f2a44; color:var(--blue); }
   .rx { background:#262626; color:var(--dim); }
+  .music { background:#3a2a4a; color:#d9b8ff; }
+  tr.grp td { background:#1d2a22; color:var(--green); font-weight:700; border-bottom:1px solid var(--green); padding-top:10px; }
+  tr.grp .dim { font-weight:500; margin-left:8px; }
+  tr.grp.off td { background:#181818; color:var(--dim); border-bottom:1px solid var(--line); }
   details { margin-top:10px; } summary { cursor:pointer; color:var(--dim); }
   details li { font-weight:500; color:var(--dim); }
   progress { width:100%; height:14px; margin-top:10px; accent-color:var(--green); }
@@ -226,6 +230,8 @@ async function loadData() {
   tleSources = used;
   if (!tles.size) { msg.className = "msg bad"; msg.textContent = "Couldn't get any keps. Check the internet and reload."; return; }
   const { sats, skipped } = S.candidates(list, tles);
+  listGroups = new Map();
+  for (const e of list.satellites) if (!e.remove) listGroups.set(e.group || "Other", (listGroups.get(e.group || "Other") || 0) + 1);
   const again = all.length > 0;
   all = sats;
   if (!again) chosen = new Set(S.defaultPick(all).map((s) => s.norad));
@@ -245,16 +251,73 @@ async function loadData() {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mhz = (f) => (f / 100000).toFixed(3);
 
+// The satellites grouped like the SatTrakR app, its groups in its own order; a group's box picks all of it.
+// Groups the radio can't work are shown too, greyed, with why, so the list reads like SatTrakR's.
+const GROUP_ORDER = [
+  ["FM Voice", "FM Voice"],
+  ["SSTV", "SSTV (analog pictures)"],
+  ["SSDV", "SSDV (digital picture packets)", "digital picture packets need a data modem the radio doesn't have"],
+  ["Linear", "Linear/SSB", "linear transponders need SSB transmit on 2 m/70 cm"],
+  ["APRS", "APRS"],
+  ["Data", "Data", "9k6 and other data modes the radio doesn't decode"],
+  ["Music", "Music Beacons"],
+  ["TEVEL2", "TEVEL2 Group"],
+  ["Weather", "Weather (receive only)", "weather pictures (APT/LRPT) the radio doesn't decode"],
+  ["Decommissioned", "Decommissioned", "no signal"],
+  ["Other", "Other (all keps)", "no frequencies to load"],
+];
+const groupSpot = (g) => {
+  const i = GROUP_ORDER.findIndex(([k]) => (g || "").toLowerCase().startsWith(k.toLowerCase()));
+  return i < 0 ? GROUP_ORDER.length : i;
+};
+let listGroups = new Map(); // SatTrakR group -> how many entries it has
+function groups() {
+  const out = new Map();
+  for (const s of [...all].sort((a, b) => groupSpot(a.group) - groupSpot(b.group))) {
+    const g = s.group || "Other";
+    if (!out.has(g)) out.set(g, []);
+    out.get(g).push(s);
+  }
+  return out;
+}
+
 function draw() {
   const tb = $("satTable").querySelector("tbody");
   tb.innerHTML = "";
-  for (const s of all) {
+  const shown = groups();
+  const rows = [...shown.keys()].map((g) => [groupSpot(g), g, true]);
+  for (const g of listGroups.keys()) if (!shown.has(g) && !S.radioGroup(g)) rows.push([groupSpot(g), g, false]);
+  rows.sort((a, b) => a[0] - b[0]);
+  for (const [spot, g, works] of rows) {
+    const label = spot < GROUP_ORDER.length ? GROUP_ORDER[spot][1] : g;
+    if (!works) {
+      const off = document.createElement("tr");
+      off.className = "grp off";
+      off.innerHTML = `<td></td><td colspan="3">${esc(label)}<span class="dim">${listGroups.get(g)} in SatTrakR · not on the radio: ${esc((GROUP_ORDER[spot] || [])[2] || "a mode the radio doesn't have")}</span></td>`;
+      tb.appendChild(off);
+      continue;
+    }
+    const list = shown.get(g);
+    const head = document.createElement("tr");
+    head.className = "grp";
+    const on = list.filter((s) => chosen.has(s.norad)).length;
+    head.innerHTML = `<td><input type="checkbox" ${on === list.length ? "checked" : ""}></td>
+      <td colspan="3">${esc(label)}<span class="dim">${on} of ${list.length} chosen</span></td>`;
+    const box = head.querySelector("input");
+    box.indeterminate = on > 0 && on < list.length;
+    box.onchange = (e) => {
+      for (const s of list) if (e.target.checked) chosen.add(s.norad); else chosen.delete(s.norad);
+      draw();
+    };
+    tb.appendChild(head);
+  for (const s of list) {
     const tr = document.createElement("tr");
     const tps = s.tps.map((t) => {
       let x = `down ${mhz(t.down)}` + (t.up ? ` · up ${mhz(t.up)}` : "") + (t.tone ? ` · ${(t.tone / 10).toFixed(1)} Hz` : "")
         + (t.arm ? ` · arm ${(t.arm / 10).toFixed(1)}` : "");
       if (t.sstv) x += `<span class="tag sstv">SSTV</span>`;
       else if (t.kind === S.APRS) x += `<span class="tag aprs">APRS</span>`;
+      else if (t.kind === S.BEACON && /music/i.test(s.group)) x += `<span class="tag music">music</span>`;
       else if (t.kind === S.BEACON) x += `<span class="tag rx">receive</span>`;
       return `${x} <span class="dim">(${esc(t.key)})</span>`;
     }).join("<br>");
@@ -265,9 +328,10 @@ function draw() {
       <td class="${age > 7 ? "warn" : ""}">${age.toFixed(1)} days<br><span class="dim">${esc((s.tle.src || "").replace(" (PE0SAT/CelesTrak)", ""))}</span></td>`;
     tr.querySelector("input").onchange = (e) => {
       if (e.target.checked) chosen.add(s.norad); else chosen.delete(s.norad);
-      count();
+      draw();
     };
     tb.appendChild(tr);
+  }
   }
   $("satTable").hidden = false;
   count();

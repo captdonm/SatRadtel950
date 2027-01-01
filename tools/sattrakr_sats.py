@@ -42,6 +42,11 @@ TLE_ONE = "https://celestrak.org/NORAD/elements/gp.php?CATNR={}&FORMAT=tle"
 GROUPS = {"FM Voice", "SSTV", "APRS", "TEVEL2 Group"}
 
 
+def radio_group(g):
+    """A group the radio can work; music beacons (receive-only tunes) are any group with "Music" in its name."""
+    return g in GROUPS or "music" in (g or "").lower()
+
+
 # ---- the radio's bands (ferrite_core::sat::Transponder::in_band, SAT-13, SAT-28) ----
 
 def sat_band(f10):
@@ -204,7 +209,7 @@ def usable(e):
     g = e.get("group", "")
     if g.startswith("Decommissioned"):
         return "decommissioned"
-    if g not in GROUPS:
+    if not radio_group(g):
         return f"{g}: a mode the radio doesn't have"
     if g == "SSTV" and "SSTV" not in (e.get("mode") or "") + (e.get("name") or ""):
         return "SSDV (digital pictures), not SSTV"
