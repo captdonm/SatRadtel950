@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R28",
+   "version": "0.9.21",
+   "build": "5440a0d+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R28.ffw",
+   "notes": "R28: Pass page's boost line now reads the chip in satellite mode | Install page: older releases folded away"
+  },
+  {
    "release": "R27",
    "version": "0.9.21",
    "build": "c79212c+",

@@ -232,11 +232,24 @@ async function listVersions() {
   try { const r = await fetch("/firmware/releases.json", { cache: "no-store" }); if (r.ok) list = (await r.json()).releases || []; } catch { /* none */ }
   if (!list.length) { box.innerHTML = '<div class="dim" style="margin-top:10px">No builds published on this site yet: use a .ffw file from this computer.</div>'; return; }
   box.innerHTML = "";
+  // the newest in full; older builds one line each, folded away (no scrolling past them to Next)
+  let older = null;
+  if (list.length > 1) {
+    older = document.createElement("details");
+    older.open = list.slice(1).some((v) => st.fileName === v.file);
+    older.innerHTML = `<summary class="dim" style="cursor:pointer;margin-top:8px">Older releases (${list.length - 1})</summary>`;
+  }
   list.forEach((v, i) => {
     const d = document.createElement("div");
     d.className = "ver" + (st.fileName === v.file ? " sel" : "");
     // R9: the release (R9) and what's new in it, a line each (notes split at " | ")
     const news = (v.notes || "").split(" | ").filter(Boolean);
+    if (i > 0) {
+      // an older build: one line; its notes as the line's tooltip
+      d.title = news.join("\n");
+      d.innerHTML = `<b>${v.release ? esc(v.release) : esc(v.version)}</b> <span class="dim">${esc(v.date || "")} · ${esc(news[0] || "")}</span>
+        · <a href="/firmware/${encodeURIComponent(v.file)}" download="${esc(v.file)}" class="dl">.ffw</a>`;
+    } else
     d.innerHTML = `<b>${v.release ? `W8CPT-SpaceOdyssey950 ${esc(v.release)}` : esc(v.version)}</b> ${i === 0 ? '<span class="tag">Newest</span>' : ""}
       <span class="dim">from Ferrite ${esc(v.version)} · build ${esc(v.build)} · ${esc(v.date || "")}</span>
       · <a href="/firmware/${encodeURIComponent(v.file)}" download="${esc(v.file)}" class="dl">Download .ffw</a> <span class="dim">(for Ferrite Console)</span>
@@ -252,8 +265,9 @@ async function listVersions() {
         render();
       } catch (e) { $("verMsg").className = "msg bad"; $("verMsg").textContent = `Couldn't download ${v.file}: ${e.message}`; }
     };
-    box.appendChild(d);
+    (i > 0 ? older : box).appendChild(d);
   });
+  if (older) box.appendChild(older);
 }
 
 function log(line) { const l = $("log"); l.hidden = false; l.textContent += line + "\n"; l.scrollTop = l.scrollHeight; }

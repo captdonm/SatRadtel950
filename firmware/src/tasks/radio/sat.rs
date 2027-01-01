@@ -119,6 +119,10 @@ impl Radio {
         }
         let bk = self.chip(n);
         let (rssi, st) = (bk.rssi_dbm(), bk.status());
+        // W8CPT-SpaceOdyssey950 (R28): the downlink chip's receive audio level read back, for the pass page's boost
+        // line (R27 read it in the slots' tick, which satellite mode never reaches: the line stayed blank)
+        let r48 = self.chip(n).read(bk4829::reg::AF_GAIN);
+        self.live.boost_read = 1 + (r48.saturating_sub(0xB2BF) / 0x40).min(9) as u8;
         // SQL-9.4: a monitor on the active slot (SIDE1 on the pass page) opens the downlink whatever it hears.
         // SAT-25: the downlink is no slot, so a slot's own mute or off doesn't squelch it
         let monitored = self.monitor & 1 << self.active != 0;
