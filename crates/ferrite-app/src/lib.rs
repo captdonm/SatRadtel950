@@ -1895,8 +1895,8 @@ impl App {
         }
         // BOOT-20.2. W8CPT-SpaceOdyssey950 (R23): no boot picture: its sectors (0x25_0000-0x27_6000) are part of the
         // pass recorder's area (`ferrite_core::rec`), so a picture left by Ferrite 0.9.20+ is a recording's bytes now
-        let _ = store.data().boot_picture();
-        self.has_picture = false;
+        self.has_picture = false; // (R26: the store isn't asked each turn: it read the flash after every picture write)
+        self.boost_sync(); // R26
         self.picture_tick();
         crate::screens::scan::feed_range(self, store); // SCAN-27
         // Decision 333: the store keeps the member lists of the slots' zones (CHAN-36)

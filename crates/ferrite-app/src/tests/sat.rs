@@ -1324,24 +1324,21 @@ fn every_pass_starts_half_duplex_and_high() {
 }
 
 
-/// R25: Speaker boost is held off while the satellite's SSTV decoder listens (the boosted audio clipped it: pictures
-/// cut after a second), and comes back after.
+/// R25, R26: Speaker boost is off all through satellite mode (a pass's SSTV failed with it on), and back after.
 #[test]
-fn speaker_boost_is_off_while_sstv_decodes() {
+fn speaker_boost_is_off_in_satellite_mode() {
     let mut t = iss_pass();
     t.app.set.set_boost(3);
-    let st = PicStore(Pics { writes: core::cell::RefCell::new(Vec::new()), rows: core::cell::Cell::new(0) });
-    t.app.sstv_sat_tick(&st);
-    let _ = t.cmds();
+    t.app.boost_sync();
+    assert!(t.cmds().contains(&RadioCmd::SpkBoost(0)), "off in satellite mode");
+    assert_eq!(t.app.boost_now(), 0);
     t.tap(Key::Digit(5));
     t.wait(200);
-    t.app.sstv_sat_tick(&st);
-    assert!(t.app.sstv.sat);
-    assert!(t.cmds().contains(&RadioCmd::SpkBoost(0)), "off on the SSTV transponder");
-    assert_eq!(t.app.boost_now(), 0);
-    t.tap(Key::Exit);
-    t.wait(200);
-    t.app.sstv_sat_tick(&st);
-    let c = t.cmds();
-    assert!(c.contains(&RadioCmd::SpkBoost(3)), "back on the pass list: {c:?} {:?} {} {}", t.app.sat_decoder(), t.app.sstv_wanted(), t.app.sstv.boost_off);
+    t.app.boost_sync();
+    assert_eq!(t.app.boost_now(), 0, "on the SSTV transponder too");
+    t.app.radio.mode = crate::screens::activity::Mode::Off;
+    t.app.sstv.open = false;
+    t.app.sat.dec = None;
+    t.app.boost_sync();
+    assert!(t.cmds().contains(&RadioCmd::SpkBoost(3)), "back out of satellite mode");
 }

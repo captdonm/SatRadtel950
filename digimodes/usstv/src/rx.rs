@@ -284,6 +284,9 @@ const FIT_MIN: f32 = 3.0;
 const RESYNC_MISSES: u16 = 2;
 /// R25: frames a header's picture hunts for a lost sync before it goes on by its timing.
 const FLY_FRAMES: f32 = 4.0;
+/// R26: a faint header's start bit: its 20 bins' mean this near 1200 Hz, and the 100 before near the leader's 1900.
+const WEAK_START_HZ: f32 = 70.0;
+const WEAK_LEAD_HZ: f32 = 110.0;
 
 /// The receiver.
 pub struct Decoder {
@@ -299,6 +302,9 @@ pub struct Decoder {
     nb: u32,
     low_run: u32,
     vis_at: Option<u32>,
+    /// W8CPT-SpaceOdyssey950 (R26): a faint header's start bit, from the means of its bins (a noisy 1200 Hz breaks
+    /// the run of bins each within 120 Hz): the best-placed start so far and how far its mean is off.
+    weak: Option<(u32, f32)>,
     img: Option<Img>,
     acc: Acc,
     /// The image last given: its mode and how many lines it had.
@@ -325,6 +331,7 @@ impl Decoder {
             addr_of_mut!((*p).nb).write(0);
             addr_of_mut!((*p).low_run).write(0);
             addr_of_mut!((*p).vis_at).write(None);
+            addr_of_mut!((*p).weak).write(None);
             addr_of_mut!((*p).img).write(None);
             addr_of_mut!((*p).acc).write_bytes(0, 1);
             addr_of_mut!((*p).last).write(None);
@@ -344,6 +351,7 @@ impl Decoder {
             nb: 0,
             low_run: 0,
             vis_at: None,
+            weak: None,
             img: None,
             acc: Acc([[0; WIDTH]; 4]),
             last: None,
@@ -415,6 +423,24 @@ impl Decoder {
             if lead >= 70 && !busy {
                 self.vis_at = Some(s);
             }
+        }
+        // R26: a faint header: the start bit's 20 bins and the leader's 100 before it, each on the mean (a phone
+        // app's decoder hears a signal the runs above miss); the best-placed start is taken once the means part
+        if self.vis_at.is_none() && b >= 140 {
+            let s = b - 19;
+            let mean = |r: core::ops::Range<u32>| r.clone().map(at).sum::<f32>() / r.len() as f32;
+            let (start, lead) = (mean(s..b + 1), mean(s - 120..s - 20));
+            let busy = self.img.as_ref().is_some_and(|i| i.missed < 3 && !(i.forced && i.fit.n < 2.0));
+            let err = crate::math::abs(start - SYNC_HZ as f32);
+            if !busy && err < WEAK_START_HZ && crate::math::abs(lead - LEADER_HZ as f32) < WEAK_LEAD_HZ {
+                if self.weak.is_none_or(|(_, e)| err < e) {
+                    self.weak = Some((s, err));
+                }
+            } else if let Some((w, _)) = self.weak.take() {
+                self.vis_at = Some(w);
+            }
+        } else {
+            self.weak = None;
         }
         if let Some(s) = self.vis_at {
             if b.wrapping_sub(s) >= 299 {

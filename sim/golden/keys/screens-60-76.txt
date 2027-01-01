@@ -441,7 +441,7 @@ knob -1    -> =
 
 ## 69 B22 Satellites
 MENU       -> = | SatRx(43779379); SatUp(14599207); SatTone { tone: 670, hd: true, power: 2 }
-BACK       -> Home | SatRx(0); VoxScreen(true)
+BACK       -> Home | SatRx(0); SpkBoost(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =
@@ -463,7 +463,7 @@ HASH       -> =
 SIDE1      -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false } | toast "Squelch" "off: downlink open"
 SIDE2      -> =
 hold MENU  -> =
-hold BACK  -> Home | SatRx(0); VoxScreen(true)
+hold BACK  -> Home | SatRx(0); SpkBoost(0); VoxScreen(true)
 hold UP    -> =
 hold DOWN  -> =
 hold LEFT  -> =
@@ -484,7 +484,7 @@ hold 8     -> =
 hold 9     -> =
 hold SIDE1 -> = | Monitor { slot: 0, on: true }; Monitor { slot: 0, on: false }
 hold SIDE2 -> =
-PTT        -> Home | SatRx(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
+PTT        -> Home | SatRx(0); TxPlan { tx: 14592000, region: 1, extend: false, confirmed: false }; Transmit { slot: 0, on: true }; SpkBoost(0); Transmit { slot: 0, on: false }; PauseWatch(30); VoxScreen(true)
 knob +1    -> =
 knob -1    -> =
 
@@ -539,7 +539,7 @@ knob -1    -> =
 
 ## 71 B25 SSTV
 MENU       -> =
-BACK       -> Home | Watch(7); VoxScreen(true); SpkBoost(0)
+BACK       -> Home | Watch(7); SpkBoost(0); VoxScreen(true)
 UP         -> =
 DOWN       -> =
 LEFT       -> =

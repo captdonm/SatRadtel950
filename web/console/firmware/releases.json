@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R26",
+   "version": "0.9.21",
+   "build": "a1b50f1+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R26.ffw",
+   "notes": "R26: Speaker boost off all through satellite mode | A faint SSTV picture now starts (header judged on its average)"
+  },
+  {
    "release": "R25",
    "version": "0.9.21",
    "build": "411bb3a+",

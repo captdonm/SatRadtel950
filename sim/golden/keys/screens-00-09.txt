@@ -31,7 +31,7 @@ hold ABC   -> Edit | VoxScreen(false)
 hold V/M   -> Zones | VoxScreen(false)
 hold STAR  -> = | VoxScreen(false)
 hold HASH  -> = | popup "Keypad locked" "* all · 0 all but PTT"
-hold 0     -> Satellites | SatRx(1); VoxScreen(false); SatSq(9) | popup "Satellites" ""
+hold 0     -> Satellites | SatRx(1); SpkBoost(0); VoxScreen(false); SatSq(9) | popup "Satellites" ""
 hold 1     -> Scope | ScopeCfg { bars: 60, dwell: 100, strip: false }; Sweep { centre: 14652000, step: 2500, on: true }; VoxScreen(false) | popup "Band scope" ""
 hold 2     -> = | SlotParam { slot: 0, param: Power, value: 1 } | popup "TX power" "Mid"
 hold 3     -> Value editor | VoxScreen(false) | popup "Squelch" ""

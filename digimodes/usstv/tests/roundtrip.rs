@@ -509,3 +509,26 @@ fn faint_robot36_keeps_the_whole_picture() {
         assert!(mean < 85.0, "noise {noise}: mean {mean}");
     }
 }
+
+/// W8CPT-SpaceOdyssey950 (R26): a faint header (about 1 dB) starts its picture: the start bit's run of bins broke in
+/// the noise, and 3 of 5 went unheard.
+#[test]
+fn faint_header_starts_the_picture() {
+    let mut found = 0;
+    for seed in 0..5u32 {
+        let mut e = Encoder::new(&usstv::mode::ROBOT36, 24_000, 8000);
+        let mut card = Card { h: sent_h(&usstv::mode::ROBOT36) };
+        let mut nz = Noise(7 + seed * 101);
+        let mut out = Vec::new();
+        for _ in 0..12_000 {
+            out.push((5000.0 * nz.next()) as i16);
+        }
+        while let Some(s) = e.next(&mut card) {
+            out.push((s as f32 + 5000.0 * nz.next()).clamp(-32767.0, 32767.0) as i16);
+        }
+        let mut got = Got::default();
+        Decoder::new(24_000).feed(&out, &mut got);
+        found += (got.mode == Some("Robot 36") && got.lines.len() >= 230) as u32;
+    }
+    assert_eq!(found, 5);
+}

@@ -205,6 +205,16 @@ impl App {
         self.sstv_prepare(st);
     }
 
+    /// R25, R26: no Speaker boost while a decoder listens (its audio is the chip's AF output, as the speaker's): the
+    /// SSTV screen, or anywhere in satellite mode (R26: a real pass's SSTV still failed with it on). Every UI turn.
+    pub fn boost_sync(&mut self) {
+        let off = self.sstv.open || self.sat_decoder().is_some() || self.radio.mode == crate::screens::activity::Mode::Sat;
+        if off != self.sstv.boost_off {
+            self.sstv.boost_off = off;
+            self.out.push(RadioCmd::SpkBoost(self.boost_now()));
+        }
+    }
+
     /// R25: the Speaker boost the chip gets now: the setting, or none while a decoder listens.
     pub fn boost_now(&self) -> u8 {
         if self.sstv.boost_off { 0 } else { self.set.boost() }
@@ -221,12 +231,6 @@ impl App {
     /// screen left without its BACK (hold BACK goes home from any screen, KEY-5; PTT; Low Power Mode) is closed too:
     /// the watch comes back and its decoder stops.
     pub fn sstv_sat_tick(&mut self, st: &impl ChannelStore) {
-        // R25: no Speaker boost while a decoder listens (its audio is the chip's AF output, as the speaker's)
-        let off = self.sstv.open || self.sat_decoder().is_some();
-        if off != self.sstv.boost_off {
-            self.sstv.boost_off = off;
-            self.out.push(RadioCmd::SpkBoost(self.boost_now()));
-        }
         if self.sstv.open && !core::iter::once(&self.screen).chain(self.back.iter().flatten()).any(|s| matches!(s, crate::Screen::Sstv(_))) {
             self.sstv_close(st);
         }

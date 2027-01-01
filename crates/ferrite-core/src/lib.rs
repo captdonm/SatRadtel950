@@ -114,7 +114,7 @@ pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// still knows the radio for backups.
 pub const EDITION: &str = "W8CPT-SpaceOdyssey950";
 /// Its release: one up for every release W8CPT publishes (R1, R2, ...), whatever Ferrite it is built on.
-pub const RELEASE: &str = "R25";
+pub const RELEASE: &str = "R26";
 /// What the version marker starts with ([`VERSION_MARK`]).
 pub const VERSION_MARK_HEAD: &[u8; 16] = b"FERRITE-VERSION:";
 
