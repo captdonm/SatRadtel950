@@ -186,6 +186,16 @@ const VIEWS = [
   // 7 Check
   () => `<div class="step-n">STEP 7 OF 7</div><h2>Check</h2>
     <div class="dim">The radio restarted. Check that it runs the build you installed.</div>
+    <div class="row"><label for="call">Your callsign (optional)</label>
+      <input id="call" maxlength="12" autocomplete="off" style="text-transform:uppercase;width:9em" value="${esc(savedCall())}"></div>
+    <div class="row"><label for="mail">Your email (optional)</label>
+      <input id="mail" type="email" maxlength="80" autocomplete="email" style="width:16em" value="${esc(savedMail())}"></div>
+    <div class="dim" style="font-size:.9em">Leave your email to hear about SpaceOdyssey950 updates and news from W8CPT:
+      at most one email a day, only on days with updates, with everything done that day. Ask to be taken off any
+      time. Installs are counted (the release, the version you came from, and your callsign or email only if you
+      type them) so W8CPT knows who runs it.</div>
+    <div class="dim" style="font-size:.9em">Bugs and suggestions:
+      <a href="mailto:cptdonmcjr@gmail.com?subject=SpaceOdyssey950">cptdonmcjr@gmail.com</a></div>
     <div class="row"><button id="check">Check the radio</button></div>
     <div class="msg" id="chkMsg"></div>
     <div class="row"><a href="/"><button class="ghost">🛰️ Load SatTrakR satellites</button></a></div>
@@ -294,6 +304,28 @@ async function partsStep() {
   }
 }
 
+// Installs are counted (Netlify form "install", emailed to W8CPT): once per install, after the Check passes.
+function savedMail() { try { return localStorage.getItem("so950-mail") || ""; } catch { return ""; } }
+function savedCall() { try { return localStorage.getItem("so950-call") || ""; } catch { return ""; } }
+function countInstall() {
+  if (st.counted) return;
+  st.counted = true;
+  const call = ($("call")?.value || "").trim().toUpperCase().replace(/[^A-Z0-9\/]/g, "").slice(0, 12);
+  const mail = ($("mail")?.value || "").trim().slice(0, 80);
+  const okMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : "";
+  try { localStorage.setItem("so950-call", call); localStorage.setItem("so950-mail", okMail); } catch { /* private window */ }
+  const body = new URLSearchParams({
+    "form-name": "install",
+    release: st.fileRelease || "",
+    ferrite: st.file ? `${st.file.version} build ${st.file.build}` : "",
+    from: st.was || "",
+    callsign: call,
+    email: okMail,
+  });
+  fetch("/", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body })
+    .catch(() => { /* a count missed never stops an install */ });
+}
+
 async function check() {
   const m = $("chkMsg");
   try {
@@ -308,6 +340,7 @@ async function check() {
     const same = st.file && (v === st.file.version || v.startsWith(st.file.version + " "))
       && (!st.fileRelease || st.radio.ed?.release === st.fileRelease);
     m.className = same ? "msg ok" : "msg warnt";
+    if (same) countInstall();
     m.textContent = (same ? "✓ The radio runs the version you installed:\n" : "The radio answered, but its version isn't the one installed:\n")
       + `${radioLine(st.radio)}${st.file ? `\nInstalled: ${st.fileRelease ? `W8CPT-SpaceOdyssey950 ${st.fileRelease} (` : ""}Ferrite ${st.file.version}, build ${st.file.build}${st.fileRelease ? ")" : ""}` : ""}`;
   } catch (e) { m.className = "msg bad"; m.textContent = `No answer: ${e.message}`; }
@@ -324,6 +357,7 @@ function render() {
       await dropPort();
       await connect();
       const n = versionNote(st.radio);
+      st.was = radioLine(st.radio); // what the install came from, for the count
       m.className = `msg ${n.cls}`; m.textContent = `Found: ${radioLine(st.radio)}\n${n.text}`;
     } catch (e) {
       await dropPort();
@@ -351,5 +385,9 @@ if (!("serial" in navigator)) {
 }
 bar(); render();
 </script>
+<!-- Netlify finds this form at deploy (the install count, sent by countInstall) -->
+<form name="install" data-netlify="true" netlify-honeypot="bot-field" hidden>
+  <input name="bot-field"><input name="release"><input name="ferrite"><input name="from"><input name="callsign"><input name="email">
+</form>
 </body>
 </html>
