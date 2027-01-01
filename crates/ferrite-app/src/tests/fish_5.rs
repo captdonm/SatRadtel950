@@ -251,7 +251,7 @@ fn the_satellite_bars_leave_nothing_when_their_number_changes() {
     }
 }
 
-/// W8CPT-SpaceOdyssey950 (R23): the downlink's squelch is 9 while the pass page waits (noise and pagers on 145.800
+/// W8CPT-SpaceOdyssey950 (R23, R29): the downlink's squelch is 7 (R23: 9) while the pass page waits (noise and pagers on 145.800
 /// kept opening 5 before the rise), and 5 once the pass is up.
 #[test]
 fn the_downlink_squelch_is_tight_until_the_rise() {
@@ -261,7 +261,7 @@ fn the_downlink_squelch_is_tight_until_the_rise() {
     assert_eq!(t.app.sat.sq_sent, 5, "the pass is up");
     t.app.sat_clock(Some(up.aos - 600), true, None);
     t.app.sat_squelch_auto(true);
-    assert!(t.cmds().contains(&RadioCmd::SatSq(9)), "waiting for the rise");
+    assert!(t.cmds().contains(&RadioCmd::SatSq(7)), "waiting for the rise");
     t.app.sat_clock(Some(up.aos + 60), true, None);
     t.app.sat_squelch_auto(true);
     assert!(t.cmds().contains(&RadioCmd::SatSq(5)), "the pass up again");

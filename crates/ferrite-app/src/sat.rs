@@ -78,6 +78,8 @@ pub struct SatUi {
     /// W8CPT-SpaceOdyssey950 (R12): the rise time of the pass whose squelch SIDE1 set by hand (0 none): the automatic
     /// squelch (closed before the pass, open while it is up) leaves that pass alone.
     pub sq_hand: u32,
+    /// R29: when satellites were last written over the link (0 none since the toast): 2 s after the last, a toast.
+    pub loaded_at: u32,
     /// R23: the downlink squelch level last sent (`RadioCmd::SatSq`; 0 none yet).
     pub sq_sent: u8,
     /// R15: the pass page has opened this picture by itself (BACK or # from it stays on the pass page until the next).
@@ -98,7 +100,7 @@ pub struct On {
 
 impl SatUi {
     pub const fn new() -> SatUi {
-        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, on: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0, sq_sent: 0, pic_shown: false, tx_set_for: (u8::MAX, 0) }
+        SatUi { utc: None, by_gps: false, here: None, lead: LEAD_START, alarm_lead: 0, fired: false, toast_at: 0, cur: None, on: None, armed: 0, arm_until: 0, sent: (0, 0, 0, false, 0), sent_s: 0, awake_until: 0, dec: None, sq_hand: 0, loaded_at: 0, sq_sent: 0, pic_shown: false, tx_set_for: (u8::MAX, 0) }
     }
 }
 
@@ -627,8 +629,8 @@ impl App {
             self.sat.sq_hand = 0;
         }
         let want = cur.zip(self.sat_now()).is_some_and(|(p, n)| p.up(n));
-        // R23: level 9 while it waits for the rise (noise and pagers kept opening 5), 5 for SIDE1's squelch on a pass
-        let level = if want { 5 } else { 9 };
+        // R23: level 9 (R29: 7) while it waits for the rise (noise and pagers kept opening 5), 5 for SIDE1's squelch on a pass
+        let level = if want { 5 } else { 7 }; // R29: 7, not 9: a test signal nearby opens it without SIDE1
         if self.sat.sq_sent != level {
             self.sat.sq_sent = level;
             self.out.push(ferrite_core::msg::RadioCmd::SatSq(level));

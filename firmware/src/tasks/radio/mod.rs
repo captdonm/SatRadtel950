@@ -1036,7 +1036,7 @@ fn make(slot: &'static mut core::mem::MaybeUninit<Radio>, bus: I2c) -> &'static 
             quick: [ferrite_core::softsq::QuickMute::DEFAULT; 2],
             quiet: [false; 2],
             quick_rx: false,
-            sat_sq: 9,
+            sat_sq: 7, // R29: 7 while it waits (9 held out a test signal nearby)
             open_fast: [None; 2],
             data_rx: [None; 2],
             path: Path::new(),

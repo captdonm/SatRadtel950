@@ -242,6 +242,62 @@ fn xy(l: &Look, (cx, cy, r): (i32, i32, i32)) -> (i32, i32) {
 /// The sky plot (SAT-7): rings at 0, 30 and 60°, north up, the predicted track dashed, the part flown solid,
 /// the satellite now; before the rise its rise point and direction.
 #[inline(never)]
+/// W8CPT-SpaceOdyssey950 (R29): the satellite where the yellow (green while up) dot was: a body, its antenna, and two
+/// solar panels with a seam; 15 x 9 px at the pass page's size (`r` 5 or more), smaller on the keyed page.
+fn sat_icon(lcd: &mut impl Panel, x: i32, y: i32, r: i32, c: u16) {
+    if r < 5 {
+        lcd.fill(x - 1, y - 2, 3, 5, c); // the keyed page's small plot: body and short panels
+        lcd.fill(x - 5, y - 1, 3, 3, c);
+        lcd.fill(x + 3, y - 1, 3, 3, c);
+        return;
+    }
+    lcd.fill(x - 2, y - 3, 5, 7, c); // body
+    lcd.fill(x, y - 5, 1, 2, c); // antenna
+    lcd.fill(x - 3, y, 1, 1, c); // struts
+    lcd.fill(x + 3, y, 1, 1, c);
+    lcd.fill(x - 7, y - 2, 4, 5, c); // panels, each with a seam
+    lcd.fill(x + 4, y - 2, 4, 5, c);
+    lcd.fill(x - 5, y - 2, 1, 5, BG);
+    lcd.fill(x + 5, y - 2, 1, 5, BG);
+}
+
+/// W8CPT-SpaceOdyssey950 (R29): the boot screen's alien, small, in the sky plot's lower left corner (for fun): 13 x 15
+/// px, '#' its head, '.' the ground (its eyes show the ground through them).
+const ALIEN: [&[u8; 13]; 15] = [
+    b"....#####....",
+    b"..#########..",
+    b".###########.",
+    b"#############",
+    b"#############",
+    b"##..#####..##",
+    b"#....###....#",
+    b"#.....#.....#",
+    b"##...###...##",
+    b".##..###..##.",
+    b"..#########..",
+    b"...#######...",
+    b"....#####....",
+    b".....###.....",
+    b"......#......",
+];
+
+fn alien(lcd: &mut impl Panel, x: i32, y: i32, c: u16) {
+    for (dy, row) in ALIEN.iter().enumerate() {
+        let mut dx = 0;
+        while dx < 13 {
+            if row[dx] != b'#' {
+                dx += 1;
+                continue;
+            }
+            let start = dx;
+            while dx < 13 && row[dx] == b'#' {
+                dx += 1;
+            }
+            lcd.fill(x + start as i32, y + dy as i32, (dx - start) as i32, 1, c);
+        }
+    }
+}
+
 fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i32), r_dot: i32) {
     let (cx, cy, r) = g;
     let up = p.up(now);
@@ -250,7 +306,11 @@ fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i
         return;
     }
     let d = app.sat_data();
-    ferrite_ui::canvas::banded(lcd, cx - r - 2, cy - r - 2, 2 * r + 5, 2 * r + 5, BG, |lcd| {
+    // W8CPT-SpaceOdyssey950 (R29): 8 px more each side for the satellite icon at the rim (5 above, 4 below: the
+    // rule under the plot stays)
+    // (the keyed page's small plot keeps its old box: its small icon fits, and the rule under it stays)
+    let (mx, mt, mb) = if r_dot >= 5 { (8, 6, 4) } else { (2, 2, 2) };
+    ferrite_ui::canvas::banded(lcd, cx - r - mx, cy - r - mt, 2 * r + 1 + 2 * mx, 2 * r + 1 + mt + mb, BG, |lcd| {
         let _plot = w::overlap_ok(); // the track and the N over the plot's rings
         crate::screens::lists::ring(lcd, cx, cy, r, 1, LINE);
         crate::screens::lists::ring(lcd, cx, cy, r * 2 / 3, 1, rgb565(0x1F, 0x24, 0x2B));
@@ -258,6 +318,9 @@ fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i
         lcd.fill(cx - r, cy, 2 * r + 1, 1, rgb565(0x1F, 0x24, 0x2B));
         lcd.fill(cx, cy - r, 1, 2 * r + 1, rgb565(0x1F, 0x24, 0x2B));
         lcd.text4(cx - 3, cy - r + 13, b"N", &UI_12, SUB, BG);
+        if r_dot >= 5 {
+            alien(lcd, cx - r - 4, cy + r - 13, GREEN); // R29: the alien watching, in the corner outside the rings
+        }
         const N: u32 = 24;
         let mut prev: Option<(i32, i32, u32)> = None;
         for k in 0..=N {
@@ -277,11 +340,11 @@ fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i
         if up {
             if let Some(l) = d.look(p.sat, now) {
                 let (x, y) = xy(&l, g);
-                lcd.fill_r(x - r_dot, y - r_dot, 2 * r_dot + 1, 2 * r_dot + 1, r_dot, GREEN);
+                sat_icon(lcd, x, y, r_dot, GREEN);
             }
         } else if let Some(l) = d.look(p.sat, p.aos) {
             let (x, y) = xy(&l, g);
-            lcd.fill_r(x - r_dot, y - r_dot, 2 * r_dot + 1, 2 * r_dot + 1, r_dot, AMBER);
+            sat_icon(lcd, x, y, r_dot, RED); // R29: red until it rises (stop), green while up (go)
         }
     });
 }
@@ -304,9 +367,13 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
     let mut lines: [Buf<24>; 4] = [Buf::new(), Buf::new(), Buf::new(), Buf::new()];
     let mut tm = Buf::<8>::new();
     hhmm(app, p.aos + p.tmax as u32, &mut tm);
+    // W8CPT-SpaceOdyssey950 (R29): while up, the elevation is the big number and the time to the set a line under it
+    let mut el_big: Option<u32> = None;
     let (head, secs, c): (&[u8], u32, u16) = if up {
-        let _ = uwrite!(lines[0], "Az {}\u{b0}", (l.az + 0.5) as u32 % 360);
-        let _ = uwrite!(lines[1], "El {}\u{b0}", l.el.max(0.0) as u32);
+        el_big = Some(l.el.max(0.0) as u32);
+        let _ = uwrite!(lines[0], "Sets in ");
+        mmss_after(&mut lines[0], p.los() - now);
+        let _ = uwrite!(lines[1], "Az {}\u{b0}", (l.az + 0.5) as u32 % 360);
         let top = p.aos + p.tmax as u32;
         if now < top {
             let _ = uwrite!(lines[2], "Max {}\u{b0} in ", p.max_el);
@@ -314,7 +381,7 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
         } else {
             let _ = uwrite!(lines[2], "Max {}\u{b0} passed", p.max_el);
         }
-        (b"Sets in", p.los() - now, GREEN)
+        (b"Elevation", p.los() - now, GREEN)
     } else if now < p.aos {
         let _ = uwrite!(lines[0], "Max {}\u{b0} {}", p.max_el, crate::screens::lists::Txt(tm.as_bytes()));
         let _ = uwrite!(lines[1], "{} min pass", (p.dur as u32 + 30) / 60);
@@ -322,7 +389,7 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
         if p.max_el < 10 {
             lines[3].set(b"Low: hard to hear");
         }
-        (b"Rises in", p.aos - now, AMBER)
+        (b"Rises in", p.aos - now, RED) // R29: red until it rises, as its satellite
     } else {
         lines[0].set(b"Pass over");
         (b"Set", 0, SUB)
@@ -352,14 +419,19 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
         lines[3] = Buf::new();
         let _ = uwrite!(lines[3], "REC {}:{}{}", t / 60, if t % 60 < 10 { "0" } else { "" }, t % 60);
     }
-    if app.dirty(2, Mix::new().b(head).n(secs).b(lines[0].as_bytes()).b(lines[1].as_bytes()).b(lines[2].as_bytes()).b(lines[3].as_bytes()).get()) {
+    if app.dirty(2, Mix::new().b(head).n(secs).n(el_big.unwrap_or(999)).b(lines[0].as_bytes()).b(lines[1].as_bytes()).b(lines[2].as_bytes()).b(lines[3].as_bytes()).get()) {
         ferrite_ui::canvas::banded(lcd, 128, 24, 112, 122, BG, |lcd| {
             lcd.text4(128, 38, head, &UI_12, SUB, BG);
-            if secs > 0 {
+            if let Some(el) = el_big {
+                let mut e = Buf::<4>::new();
+                let _ = uwrite!(e, "{}", el);
+                let wd = lcd.text4(128, 70, e.as_bytes(), &DIG_26, c, BG);
+                lcd.text4(130 + wd, 56, "\u{b0}".as_bytes(), &UI_12B, c, BG);
+            } else if secs > 0 {
                 big_time(lcd, 128, 70, secs, &DIG_26, c);
             }
             for (i, b) in lines.iter().enumerate() {
-                let col = if i == 3 && rec { RED } else if i == 3 { AMBER } else if up && i < 2 { TEXT } else { SUB };
+                let col = if i == 3 && rec { RED } else if i == 3 { AMBER } else if up && i == 0 { GREEN } else if up && i < 2 { TEXT } else { SUB };
                 lcd.text4(128, 92 + i as i32 * 17, b.as_bytes(), &UI_12, col, BG);
             }
         });
@@ -501,7 +573,7 @@ fn timeline(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, y: i32) {
         lcd.fill_r(x0, y + 7, fx - x0, 3, 1, c);
         let mx = x0 + wd * p.tmax as i32 / (p.dur as i32).max(1);
         lcd.fill(mx, y + 2, 2, 13, SUB);
-        lcd.fill_r(fx - 6, y + 2, 13, 13, 6, c);
+        sat_icon(lcd, fx, y + 8, 6, if up { GREEN } else { RED }); // R29: the satellite on its line too, red until it rises
         lcd.text4(8, y + 30, a.as_bytes(), &UI_12, SUB, BG);
         w::field(lcd, 70, 100, y + 18, y + 34, y + 30, mid.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Center) });
         w::field(lcd, 170, 62, y + 18, y + 34, y + 30, z.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });

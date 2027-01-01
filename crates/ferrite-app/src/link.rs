@@ -2373,7 +2373,15 @@ fn apply<S: ChannelStore>(app: &mut App, st: &S, w: u8, idx: u16, rec: &[u8], o:
             }
             request(st, Op::SaveContact(c))
         }
-        what::QUICK | what::WAYPOINT | what::DTMF | what::PAGER_NAME | what::PRESET_SKIPS | what::SAT | what::SAT_INFO => lists::apply(st, w, idx, rec, o), // LINK-54 – LINK-56, LINK-58, LINK-63, LINK-64, LINK-75
+        // W8CPT-SpaceOdyssey950 (R29): satellites written over the link: the radio says so once they stop coming
+        what::SAT => {
+            let s = lists::apply(st, w, idx, rec, o);
+            if idx < ferrite_core::link::SATS_MAX as u16 && matches!(s, Status::Ok) {
+                app.sat.loaded_at = app.now | 1;
+            }
+            s
+        }
+        what::QUICK | what::WAYPOINT | what::DTMF | what::PAGER_NAME | what::PRESET_SKIPS | what::SAT_INFO => lists::apply(st, w, idx, rec, o), // LINK-54 – LINK-56, LINK-58, LINK-63, LINK-64, LINK-75
         _ => Status::Refused, // nothing else is written over the link (LINK-3)
     }
 }

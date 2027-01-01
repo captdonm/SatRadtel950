@@ -85,6 +85,7 @@
   <section class="card">
     <h2>🛰️ Map and next passes</h2>
     <div class="row">
+      <label class="dim">Your callsign <input class="grid" id="call" maxlength="12" style="text-transform:uppercase"></label>
       <label class="dim">Your grid <input class="grid" id="grid" maxlength="6" value="EN82QV"></label>
       <label class="dim">Passes above <select id="minEl">
         <option value="0">0°</option><option value="1" selected>1°</option><option value="5">5°</option><option value="10">10°</option><option value="20">20°</option>
@@ -363,10 +364,18 @@ function drawPasses() {
 }
 setInterval(drawPasses, 60000);
 $("grid").oninput = setHome;
+// the radio's dot on the map is labelled with your callsign (kept in this browser; the install page shares it)
+function callsign() { return ($("call").value || "").trim().toUpperCase().replace(/[^A-Z0-9\/]/g, "").slice(0, 12); }
+try { $("call").value = localStorage.getItem("so950-call") || ""; } catch { /* no storage */ }
+$("call").oninput = () => {
+  try { localStorage.setItem("so950-call", callsign()); } catch { /* no storage */ }
+  if (radioPos) satMap.setRadio(radioPos, lastWps, callsign());
+};
 $("minEl").onchange = drawPasses;
 $("coverage").onchange = (e) => { if (satMap) { satMap.coverage = e.target.checked; satMap.tick(); } };
 
 // The radio's GPS (what::RADIO, 14) and waypoints (what::WAYPOINT, 9) on the map.
+let lastWps = [];
 async function radioOnMap() {
   if (!satMap || !link) return;
   const note = $("radioMap");
@@ -381,7 +390,8 @@ async function radioOnMap() {
       for (let i = 0; i < 16 && w[i]; i++) name += String.fromCharCode(w[i]);
       return { name, lat: wv.getInt32(16, true) / 1e7, lon: wv.getInt32(20, true) / 1e7 };
     });
-    satMap.setRadio(radioPos, wps);
+    lastWps = wps;
+    satMap.setRadio(radioPos, wps, callsign());
     $("useRadio").hidden = !radioPos;
     note.className = "msg dim";
     note.textContent = `Radio on the map: ${radioPos ? `${radioPos.lat.toFixed(4)}, ${radioPos.lon.toFixed(4)} (${radioPos.fix})` : "no GPS position yet"}`

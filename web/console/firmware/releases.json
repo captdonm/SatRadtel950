@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R29",
+   "version": "0.9.21",
+   "build": "21d73fe+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R29.ffw",
+   "notes": "R29: Satellite icon on the pass page, red until it rises, green while up | Elevation big during a pass | Squelch 7 before the rise (tests open it) | 'Satellites updated' on the radio after loading TLEs | Your callsign on the map | The alien watches"
+  },
+  {
    "release": "R28",
    "version": "0.9.21",
    "build": "5440a0d+",

@@ -1890,6 +1890,13 @@ impl App {
         self.tick_keys(now, store);
         self.rec_tick(store); // W8CPT-SpaceOdyssey950: the pass recorder (R6)
         self.lastpos_tick(store); // W8CPT-SpaceOdyssey950: the last known position (R9)
+        // W8CPT-SpaceOdyssey950 (R29): satellites and TLEs loaded from the web page: say so, 2 s after the last one
+        if self.sat.loaded_at != 0 && now.wrapping_sub(self.sat.loaded_at) > 2000 {
+            self.sat.loaded_at = 0;
+            let mut b = Buf::<24>::new();
+            let _ = ufmt::uwrite!(b, "{} satellites, new TLEs", store.data().sat_places().count_ones());
+            self.show_toast(b"Satellites updated", b.as_bytes(), false);
+        }
         if !self.picture_up() && core::mem::take(&mut self.pack_notice_due) {
             self.show_toast(b"No text pack", by_radio!(b"reinstall the .ffw", rm08 = b"reinstall .ffw"), false); // UPD-22
         }

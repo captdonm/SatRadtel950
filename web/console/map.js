@@ -180,7 +180,7 @@ export class SatMap {
   }
 
   // The radio's own: its GPS position (or null) and its waypoints [{name, lat, lon}].
-  setRadio(pos, waypoints) {
+  setRadio(pos, waypoints, name) {
     this.radio.clearLayers();
     for (const w of waypoints) {
       L.circleMarker([w.lat, w.lon], { radius: 4, color: "#ff9f43", weight: 2, fillColor: "#ff9f43", fillOpacity: 0.6 })
@@ -188,7 +188,7 @@ export class SatMap {
     }
     if (pos) {
       L.circleMarker([pos.lat, pos.lon], { radius: 8, color: "#ffffff", weight: 3, fillColor: "#ff6b6b", fillOpacity: 1 })
-        .bindTooltip(`RT-950 Pro (${pos.fix})`, { permanent: true, direction: "left", className: "lbl radio" }).addTo(this.radio);
+        .bindTooltip(`${name || "RT-950 Pro"} (${pos.fix})`, { permanent: true, direction: "left", className: "lbl radio" }).addTo(this.radio);
     }
   }
 
