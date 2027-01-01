@@ -194,8 +194,7 @@ const VIEWS = [
       at most one email a day, only on days with updates, with everything done that day. Ask to be taken off any
       time. Installs are counted (the release, the version you came from, and your callsign or email only if you
       type them) so W8CPT knows who runs it.</div>
-    <div class="dim" style="font-size:.9em">Bugs and suggestions:
-      <a href="mailto:cptdonmcjr@gmail.com?subject=SpaceOdyssey950">cptdonmcjr@gmail.com</a></div>
+    <div class="row"><button class="ghost" id="bugs">✉ Send W8CPT a bug or suggestion</button></div>
     <div class="row"><button id="check">Check the radio</button></div>
     <div class="msg" id="chkMsg"></div>
     <div class="row"><a href="/"><button class="ghost">🛰️ Load SatTrakR satellites</button></a></div>
@@ -349,6 +348,8 @@ async function check() {
 function render() {
   $("card").innerHTML = VIEWS[st.step]();
   wire();
+  // the address is put together only on a click: not on the page for address-collecting robots
+  if ($("bugs")) $("bugs").onclick = () => { location.href = "mailto:" + ["cptdonmcjr", "gmail.com"].join("@") + "?subject=SpaceOdyssey950"; };
   if (st.step === 0) $("risk").onchange = (e) => { st.risk = e.target.checked; $("next").disabled = !st.risk; };
   if (st.step === 0) $("detect").onclick = async () => {
     const m = $("detMsg");
