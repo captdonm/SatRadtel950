@@ -1,7 +1,7 @@
 {
   "source": "W8CPT-SatTrakR satellite list. The SatTrakR app and other programs or AIs read this file.",
-  "updated": "2026-12-31",
-  "count": 87,
+  "updated": "2027-01-01",
+  "count": 98,
   "notes": "downlink_mhz = what you hear from the satellite, uplink_mhz = what you transmit to it, in MHz. null = none or unknown. Orbit data (TLEs) is NOT in this file: get it from CelesTrak or PE0SAT using norad_ids (or search_names when norad_ids is empty). Status changes often, so verify against https://status.amsat.org/ before relying on a satellite. on_by_default says whether the SatTrakR app switches the satellite on for a new user. mode = what the satellite does, in plain words. active = whether it is on all the time, on a schedule, or sometimes; \"Unknown, check status.amsat.org\" means that has not been confirmed. details = optional long description (up to 3000 characters). When a satellite has one, its pass page shows a \"Tap here to read all\" link that opens it in a window, and web links in it can be tapped.",
   "how_to_edit": "Add a satellite: copy a block, give it a new unique key, set name, group (FM Voice, SSTV, Linear/SSB, APRS, Data, TEVEL2 Group, Weather (receive only), Decommissioned (no signal) or Other (all keps)), downlink_mhz, uplink_mhz, norad_ids, search_names (UPPER CASE names as they appear in the orbit files), on_by_default and note. Remove a satellite from the app: add \"remove\": true to its block (do not just delete the block). Then raise count, set updated to today and publish the file.",
   "satellites": [
@@ -434,7 +434,7 @@
       "downlink_mhz": 435.175,
       "uplink_mhz": null,
       "norad_ids": [
-        98248
+        100470
       ],
       "search_names": [
         "JAMX01",
@@ -443,7 +443,7 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "SSTV pictures (Robot36) on 435.175 MHz, heard during the October 2026 image event. The original frequency plan listed 435.075 MHz for the beacon and SSTV, so try that too if 435.175 is quiet. Telemetry (BPSK 9600 baud) is on 435.500 MHz. Its NORAD number (98248) is a temporary one and sources disagree on the real one (100465 or 100470), so orbit data may not load until PE0SAT or CelesTrak lists it. Check SatNOGS for current status.",
+      "note": "SSTV pictures (Robot36) on 435.175 MHz, heard during the October 2026 image event. The original frequency plan listed 435.075 MHz for the beacon and SSTV, so try that too if 435.175 is quiet. Telemetry (BPSK 9600 baud) is on 435.500 MHz. Its NORAD number is 100470 (CelesTrak lists it as JAMX01 (JING'AN DREAM STAR)). SatNOGS still shows a temporary number, 98248, that points at a different object, so use 100470 for orbit data. Check SatNOGS for current status.",
       "mode": "SSTV pictures (Robot36); also telemetry and an FM digipeater",
       "active": "Unknown, check https://status.amsat.org"
     },
@@ -454,7 +454,7 @@
       "downlink_mhz": 435.175,
       "uplink_mhz": 145.95,
       "norad_ids": [
-        98248
+        100470
       ],
       "search_names": [
         "JAMX01",
@@ -463,7 +463,7 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "FM digipeater: uplink 145.950 MHz, downlink 435.175 MHz (IARU coordinated frequencies). No CTCSS tone is known. It is called a digipeater, so it may carry packet data and not live voice; nobody has confirmed voice use yet. The same 435.175 MHz downlink also carries the SSTV pictures. Its NORAD number (98248) is a temporary one, so orbit data may not load until PE0SAT or CelesTrak lists it.",
+      "note": "FM digipeater: uplink 145.950 MHz, downlink 435.175 MHz (IARU coordinated frequencies). No CTCSS tone is known. It is called a digipeater, so it may carry packet data and not live voice; nobody has confirmed voice use yet. The same 435.175 MHz downlink also carries the SSTV pictures. Its NORAD number is 100470 (CelesTrak lists it as JAMX01 (JING'AN DREAM STAR)). SatNOGS still shows a temporary number, 98248, that points at a different object, so use 100470 for orbit data.",
       "mode": "FM digipeater (transmit on 145.950, listen on 435.175)",
       "active": "Unknown, check https://status.amsat.org"
     },
@@ -658,9 +658,9 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "Re-entered the atmosphere in 2026. It no longer transmits (it used 436.540 MHz).",
+      "note": "Re-entered the atmosphere on Aug 18, 2026. It no longer transmits (it used 436.540 MHz).",
       "mode": "None (re-entered)",
-      "active": "No, it re-entered the atmosphere"
+      "active": "No, it re-entered the atmosphere on Aug 18, 2026"
     },
     {
       "key": "RS92S1",
@@ -773,9 +773,9 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "SSTV pictures from the ISS during scheduled ARISS events, a few times a year (Robot36, 36 seconds on, 2 minutes off). Recent events (Series 32 to 35, May to Nov 2026) used 437.550 MHz, so expect Doppler shift. This is not the APRS frequency (437.825 MHz). Nothing is sent the rest of the time, so check ariss.org for the event dates.",
+      "note": "SSTV pictures from the ISS during scheduled ARISS events, a few times a year (Robot36, 36 seconds on, 2 minutes off). Recent events (Series 32 to 36, May 2026 to Jan 2027) used 437.550 MHz, so expect Doppler shift. Series 36 \"Holidays 2026\" runs Dec 31, 2026 09:45 UTC to Jan 8, 2027 16:30 UTC (11:30 AM ET). Series 36 images were received on the night of Dec 31 to Jan 1, so it is confirmed on the air. This is not the APRS frequency (437.825 MHz). Nothing is sent the rest of the time, so check ariss.org for the event dates.",
       "mode": "SSTV pictures (Robot36 or PD120) from the ISS",
-      "active": "Scheduled ARISS events a few times a year; nothing the rest of the time"
+      "active": "On the air now: Series 36, Dec 31 to Jan 8. Otherwise scheduled ARISS events a few times a year"
     },
     {
       "key": "IO-86-SSTV",
@@ -895,8 +895,8 @@
       "key": "RS-44",
       "name": "RS-44",
       "group": "Linear/SSB",
-      "downlink_mhz": 145.965,
-      "uplink_mhz": 435.64,
+      "downlink_mhz": 435.64,
+      "uplink_mhz": 145.965,
       "norad_ids": [
         44909
       ],
@@ -906,7 +906,7 @@
       ],
       "pl_tone": null,
       "on_by_default": true,
-      "note": null,
+      "note": "Inverting V/u linear transponder: uplink LSB 145.935 to 145.995 MHz (no FM), downlink USB 435.610 to 435.670 MHz. CW beacon on 435.605 MHz.",
       "mode": "Linear transponder (SSB/CW)",
       "active": "Normally on all the time; verify at status.amsat.org"
     },
@@ -1185,6 +1185,25 @@
       "active": "Unknown, check https://status.amsat.org"
     },
     {
+      "key": "AO-73-LINEAR",
+      "name": "AO-73 (FUNcube-1) linear",
+      "group": "Linear/SSB",
+      "downlink_mhz": 145.96,
+      "uplink_mhz": 435.14,
+      "norad_ids": [
+        39444
+      ],
+      "search_names": [
+        "AO-73",
+        "FUNCUBE-1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "Inverting U/v linear transponder: uplink LSB 435.130 to 435.150 MHz (435.140 used here), downlink USB 145.950 to 145.970 MHz (145.960 used here). The transponder is active in eclipse. See AMSAT-BB for schedule updates. The 145.935 MHz telemetry beacon is in the AO-73 Data entry.",
+      "mode": "Linear transponder, inverting U/v (uplink LSB, downlink USB)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
       "key": "SO-127",
       "name": "SO-127 (HADES-SA, SpinnyONE)",
       "group": "Data",
@@ -1314,9 +1333,196 @@
       ],
       "pl_tone": null,
       "on_by_default": false,
-      "note": "9k6 GFSK/G3RUH digipeater on 436.870 MHz (via OK0KST). Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name.",
+      "note": "9k6 GFSK/G3RUH digipeater on 436.870 MHz (via OK0KST). Needs a TNC or software decoder. A digipeater repeats the packets it hears so other stations can receive them. Found by name. It is also planned to send SSDV pictures, see the KOSTKA SSDV entry.",
       "mode": "Digipeater, 9k6 GFSK/G3RUH",
       "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "KOSTKA-SSDV",
+      "name": "KOSTKA SSDV",
+      "group": "SSDV",
+      "downlink_mhz": 436.87,
+      "uplink_mhz": null,
+      "norad_ids": [
+        69935
+      ],
+      "search_names": [
+        "KOSTKA"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "SSDV picture packets from KOSTKA on 436.870 MHz in its event mode, the same frequency as its digipeater. This mode is not confirmed on SatNOGS yet (it lists only the 9k6 packet, digipeater and CW transmitters), so check SatNOGS and AMSAT for event dates.",
+      "mode": "SSDV pictures (event mode, 9k6 GFSK/G3RUH)",
+      "active": "Unknown, check https://status.amsat.org"
+    },
+    {
+      "key": "BALKAN-1",
+      "name": "BALKAN-1",
+      "group": "Music Beacons",
+      "downlink_mhz": 401.36,
+      "uplink_mhz": null,
+      "norad_ids": [
+        62611
+      ],
+      "search_names": [
+        "BALKAN-1",
+        "BALKAN 1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. EnduroSat Earth observation satellite (Bulgaria). AMSAT lists it playing \"Ode to Joy\" on 401.360 MHz. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "EMISAR",
+      "name": "EMISAR",
+      "group": "Music Beacons",
+      "downlink_mhz": 401.334,
+      "uplink_mhz": null,
+      "norad_ids": [
+        68427
+      ],
+      "search_names": [
+        "EMISAR"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Romanian satellite. AMSAT lists it playing \"Ode to Joy\" on 401.334 MHz; it also has a 9k6 GFSK packet downlink on the same frequency. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "FLAMINGO-1",
+      "name": "Flamingo-1",
+      "group": "Music Beacons",
+      "downlink_mhz": 401.05,
+      "uplink_mhz": null,
+      "norad_ids": [
+        67391
+      ],
+      "search_names": [
+        "FLAMINGO-1",
+        "FLAMINGO 1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Vyoma's space domain awareness satellite. AMSAT lists it playing \"Ode to Joy\" on 401.050 MHz. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "OPTISAT",
+      "name": "OPTISAT",
+      "group": "Music Beacons",
+      "downlink_mhz": 400.3575,
+      "uplink_mhz": null,
+      "norad_ids": [
+        68418
+      ],
+      "search_names": [
+        "OPTISAT"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Greek satellite. AMSAT lists it playing \"Ode to Joy\" on 400.3575 MHz (some lists say 400.360 MHz). It also sends 4k8 GMSK telemetry. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "OTP-2",
+      "name": "OTP-2",
+      "group": "Music Beacons",
+      "downlink_mhz": 400.5,
+      "uplink_mhz": null,
+      "norad_ids": [
+        63235
+      ],
+      "search_names": [
+        "OTP-2",
+        "OTP 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Rogue Space Systems 6U CubeSat, a commercial testbed. It plays the Kerbal Space Program theme on 400.500 MHz between telemetry bursts. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "OUT-OF-THE-BOX",
+      "name": "Out of the Box",
+      "group": "Music Beacons",
+      "downlink_mhz": 402.36,
+      "uplink_mhz": null,
+      "norad_ids": [
+        68428
+      ],
+      "search_names": [
+        "OUT OF THE BOX",
+        "OOTB"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. French satellite (call sign SPCLKR). AMSAT lists it playing \"Ode to Joy\" on 402.360 MHz. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "REPLICATOR-2",
+      "name": "Replicator-2",
+      "group": "Music Beacons",
+      "downlink_mhz": 400.5,
+      "uplink_mhz": null,
+      "norad_ids": [
+        69927
+      ],
+      "search_names": [
+        "REPLICATOR-2",
+        "REPLICATOR 2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Orbital Matter 6U CubeSat with 3D printers. It sends a simplified \"Crazy Frog\" tune about every 3 minutes on 400.500 MHz, the same frequency as OTP-2, so only pass times tell them apart. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "TMICROSAT-1",
+      "name": "T.MicroSat-1",
+      "group": "Music Beacons",
+      "downlink_mhz": 401.025,
+      "uplink_mhz": null,
+      "norad_ids": [
+        66766
+      ],
+      "search_names": [
+        "T-MICROSAT-1",
+        "T.MICROSAT-1"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Tron Future Tech (Taiwan) 8U CubeSat. The operator confirmed it plays \"Ode to Joy\" on 401.025 MHz; it also sends 9k6 G3RUH packets there. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
+    },
+    {
+      "key": "TMICROSAT-2",
+      "name": "T.MicroSat-2",
+      "group": "Music Beacons",
+      "downlink_mhz": 401.025,
+      "uplink_mhz": null,
+      "norad_ids": [
+        68433
+      ],
+      "search_names": [
+        "T-MICROSAT-2",
+        "T.MICROSAT-2"
+      ],
+      "pl_tone": null,
+      "on_by_default": false,
+      "note": "MUSIC BEACON, LISTEN ONLY. No uplink, and 400 MHz is outside the amateur bands, so never transmit. You need a receiver that covers 400 to 402 MHz. The tune plays only sometimes, so a quiet pass is normal. Tron Future Tech (Taiwan) 8U CubeSat, a sister of T.MicroSat-1. AMSAT lists it playing \"Ode to Joy\" on 401.025 MHz, the same frequency as T.MicroSat-1. Schedules are posted in the WhatsApp channel \"Satellites for Hams...!!!\" and the Libre Space Community. If you hear it, please report it there.",
+      "mode": "Music beacon (listen only, 400 MHz band)",
+      "active": "Unknown. Music is only sent sometimes, check the Libre Space Community"
     },
     {
       "key": "LASARSAT",
@@ -1410,9 +1616,9 @@
       ],
       "pl_tone": null,
       "on_by_default": true,
-      "note": "New Mexico State University 3U CubeSat. 9k6 GMSK V/U digipeater: uplink 145.900 MHz, downlink 437.125 MHz. It digipeats when it is more than 2,600 km from their ground station. SatNOGS shows it as not launched yet, so it will say No Keps Found until it is in orbit.",
+      "note": "New Mexico State University 3U CubeSat. 9k6 GMSK V/U digipeater: uplink 145.900 MHz, downlink 437.125 MHz. It digipeats when it is more than 2,600 km from their ground station. It launched on April 7, 2026. SatNOGS has not decoded any of its signals yet.",
       "mode": "Digipeater, 9k6 GMSK (V/U)",
-      "active": "Digipeater only when it is more than 2,600 km from its ground station; not launched yet"
+      "active": "Launched April 7, 2026. Digipeater only when it is more than 2,600 km from its ground station"
     },
     {
       "key": "TEVEL2-1",
