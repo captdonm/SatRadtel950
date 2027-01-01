@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R24",
+   "version": "0.9.21",
+   "build": "b02de0f+",
+   "kind": "tx",
+   "date": "2026-12-31",
+   "file": "SpaceOdyssey950-R24.ffw",
+   "notes": "R24: SSTV pictures full again (R23's new tail mute cut the satellite downlink after a few lines) | Satellite voice no longer muted by a channel's leftover mute"
+  },
+  {
    "release": "R23",
    "version": "0.9.21",
    "build": "1fc2a8e+",

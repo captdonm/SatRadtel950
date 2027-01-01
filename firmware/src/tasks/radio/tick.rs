@@ -325,7 +325,8 @@ impl Radio {
     #[inline(never)]
     pub(super) fn tail_peek(&mut self) {
         for n in 0..2u8 {
-            if !self.tail_mute[n as usize].0.armed() || self.tuned[n as usize].is_none() {
+            // R24: never on a chip off the slots (the satellite downlink): its levels are another channel's
+            if !self.tail_mute[n as usize].0.armed() || self.tuned[n as usize].is_none_or(|(s, _)| s as usize >= SLOTS) {
                 continue;
             }
             let bk = self.chip(n);
@@ -367,7 +368,15 @@ impl Radio {
         let mut quick_rx = false;
         for n in 0..2u8 {
             let Some((s, _)) = self.tuned[n as usize] else { continue };
-            if !both && listening != Some(n) || s >= SLOTS as u8 {
+            if s >= SLOTS as u8 {
+                // W8CPT-SpaceOdyssey950 (R24): a chip on the satellite downlink (or another tool's frequency) keeps
+                // no slot's mutes: R23 left SQL-22's tail mute armed with the last channel's levels (and R22 its
+                // quiet), its peek muted the downlink a second into an SSTV picture, and nothing here cleared it
+                self.tail_mute[n as usize] = (ferrite_core::softsq::TailMute::DEFAULT, false);
+                self.quiet[n as usize] = false;
+                continue;
+            }
+            if !both && listening != Some(n) {
                 continue;
             }
             // SQL-18.7: the chip's own decision with stock's debounce (the default, 0 9 5 Chip, and always on AM);
@@ -390,6 +399,7 @@ impl Radio {
                 (self.chip_sq[n as usize], self.tone_hold[n as usize]) = (Default::default(), Default::default());
                 self.quick[n as usize] = Default::default(); // R19
                 self.quiet[n as usize] = false;
+                self.tail_mute[n as usize] = (ferrite_core::softsq::TailMute::DEFAULT, false); // R24: a fresh tail mute too
                 #[cfg(feature = "bench")]
                 {
                     self.sq_tuned[n as usize] = (now, false); // the squelch timing log: from this retune
@@ -702,7 +712,9 @@ impl Radio {
                 #[cfg(not(feature = "bench"))]
                 let normal = AfOut::Normal;
                 // SQL-22 (Ferrite's tail mute, any channel) and R19-R22 (a tone channel's quick mute): either mutes
-                let on = Some(n) == decode_chip && !self.tail_mute[n as usize].1 && !self.quiet[n as usize];
+                // R24: neither on a chip off the slots (the satellite downlink: SSTV, voice)
+                let slot = self.tuned[n as usize].is_some_and(|(s, _)| (s as usize) < SLOTS);
+                let on = Some(n) == decode_chip && !(slot && (self.tail_mute[n as usize].1 || self.quiet[n as usize]));
                 self.chip(n).af_out(if on { normal } else { AfOut::Mute });
             }
         }
