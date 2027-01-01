@@ -330,6 +330,18 @@ pub(super) fn pass_page(app: &mut App, lcd: &mut impl Panel, s: SatScr, live: &L
     if !app.sat.by_gps {
         lines[3].set(b"time \xc2\xb11 min"); // SAT-5
     }
+    // W8CPT-SpaceOdyssey950 (R27): Speaker boost as the chip has it (read back), while it's set: "Boost ON" wins the line
+    let boost = crate::sat::boost_read(live);
+    if app.set.boost() != 0 || boost.is_some_and(|b| b > 0) {
+        match boost {
+            Some(0) if lines[3].as_bytes().is_empty() => lines[3].set(b"Boost off"),
+            Some(b) if b > 0 => {
+                lines[3] = Buf::new();
+                let _ = uwrite!(lines[3], "Boost ON +{} dB", b * 2);
+            }
+            _ => {}
+        }
+    }
     // W8CPT-SpaceOdyssey950 (R6): recording (PF2), in red where the last line goes
     let rec = app.rec_on();
     if !rec && app.rec_armed() && lines[3].as_bytes().is_empty() {

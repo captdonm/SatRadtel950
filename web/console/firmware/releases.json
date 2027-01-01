@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R27",
+   "version": "0.9.21",
+   "build": "c79212c+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R27.ffw",
+   "notes": "R27: The pass page shows Speaker boost as the radio chip really has it (Boost off / Boost ON) | Email button on the main page"
+  },
+  {
    "release": "R26",
    "version": "0.9.21",
    "build": "a1b50f1+",

@@ -640,3 +640,9 @@ impl App {
         }
     }
 }
+
+/// W8CPT-SpaceOdyssey950 (R27): Speaker boost's steps as the downlink chip has them (read back from its REG_48),
+/// `None` not read yet.
+pub fn boost_read(live: &ferrite_core::msg::LiveAll) -> Option<u8> {
+    live.boost_read.checked_sub(1)
+}

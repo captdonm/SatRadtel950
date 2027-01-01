@@ -149,12 +149,17 @@
     <progress id="prog" value="0" max="1" hidden></progress>
     <div class="msg" id="sendMsg"></div>
   </section>
+  <section style="text-align:center">
+    <button class="ghost" id="bugs">✉ Email Cpt Don with bugs or suggestions</button>
+  </section>
 </main>
 <footer>⚠️ W8CPT-SpaceOdyssey950 is experimental firmware: install and use it at your own risk. ·
   Chrome or Edge on a computer · satellites: W8CPT-SatTrakR · keps: SatTrakR server, CelesTrak ·
   firmware: Ferrite (ferritefw.dev), W8CPT-SpaceOdyssey950 changes by W8CPT</footer>
 
 <script type="module">
+// the address is put together only on a click: not on the page for address-collecting robots
+document.getElementById("bugs").onclick = () => { location.href = "mailto:" + ["cptdonmcjr", "gmail.com"].join("@") + "?subject=SpaceOdyssey950"; };
 import * as S from "./sats.js";
 import { Link, serialPort } from "./link.js";
 import { SatMap, gridToLatLon, passes, compass } from "./map.js";

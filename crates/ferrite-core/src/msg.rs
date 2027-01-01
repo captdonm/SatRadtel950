@@ -534,13 +534,16 @@ pub struct LiveAll {
     pub want: u16,
     /// SCAN-30: the one after it, for a dual scan, whose two chips use up more than one answer a snapshot.
     pub want_too: u16,
+    /// W8CPT-SpaceOdyssey950 (R27): Speaker boost as read back from the satellite downlink chip's REG_48 (its receive
+    /// audio level: 0xB2BF stock, +0x40 a step): 1 + the steps, 0 not read. The pass page shows it.
+    pub boost_read: u8,
 }
 
 impl PartialEq for LiveAll {
     /// Field by field, as derived, in one place: 730 B of code each time it was inlined.
     #[inline(never)]
     fn eq(&self, o: &LiveAll) -> bool {
-        let LiveAll { slots, rx_asleep, chips, tx, dropped, hushed, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want, want_too } = self;
+        let LiveAll { slots, rx_asleep, chips, tx, dropped, hushed, aprs_sq, mode, lease_drops, relay_held, bcast_heard, want, want_too, boost_read } = self;
         *slots == o.slots
             && *rx_asleep == o.rx_asleep
             && *chips == o.chips
@@ -554,6 +557,7 @@ impl PartialEq for LiveAll {
             && *bcast_heard == o.bcast_heard
             && *want == o.want
             && *want_too == o.want_too
+            && *boost_read == o.boost_read
     }
 }
 
@@ -1450,8 +1454,9 @@ mod tests {
         // channel numbers (SCAN-19.1, HOME-4.1: 5 bytes a slot, 4 more with the padding, 22 in 24) to 340; the
         // DTMF heard (DEC-6.1: 7 bytes a slot, 12 digits a nibble each) to 364; the slots the watch leaves out
         // (WATCH-16.2) and the APRS squelch's counts (SQL-19.4) to 372; the relay guard's refusals (SAFE-22.1, one
-        // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400.
-        assert!(core::mem::size_of::<LiveAll>() <= 400, "{}", core::mem::size_of::<LiveAll>());
+        // byte, 4 with alignment) to 376; the CW heard (DEC-25.1: 8 bytes a slot, 10 characters of 6 bits) to 400; W8CPT-SpaceOdyssey950's
+        // boost read back (R27, one byte, 4 with alignment) to 404.
+        assert!(core::mem::size_of::<LiveAll>() <= 404, "{}", core::mem::size_of::<LiveAll>());
         // Each reader of the GPS watch keeps a copy of the fix; the sky list only the UI.
         assert!(core::mem::size_of::<GpsFix>() <= 32);
         assert!(core::mem::size_of::<GpsSky>() <= 81);

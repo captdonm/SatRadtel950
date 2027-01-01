@@ -374,6 +374,9 @@ impl Radio {
                 // quiet), its peek muted the downlink a second into an SSTV picture, and nothing here cleared it
                 self.tail_mute[n as usize] = (ferrite_core::softsq::TailMute::DEFAULT, false);
                 self.quiet[n as usize] = false;
+                // R27: the chip's receive audio level, read back, for the pass page's boost line
+                let r = self.chip(n).read(bk4829::reg::AF_GAIN);
+                self.live.boost_read = 1 + (r.saturating_sub(0xB2BF) / 0x40).min(9) as u8;
                 continue;
             }
             if !both && listening != Some(n) {
