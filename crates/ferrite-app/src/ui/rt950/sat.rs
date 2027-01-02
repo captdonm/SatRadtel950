@@ -272,6 +272,50 @@ fn sat_icon(lcd: &mut impl Panel, x: i32, y: i32, r: i32, c: u16) {
     lcd.fill(x + 5, y - 2, 1, 5, BG);
 }
 
+/// W8CPT-SpaceOdyssey950 (R31): the satellite on the timeline bar, a little larger and turned 45° so it reads as a
+/// satellite (panels on the diagonal, antenna up and to the right, each panel with a seam): 21 x 21 px, drawn once by
+/// turning the upright icon 45° at 1.35x with 4 x 4 samples a pixel. `outline`: drawn in black one pixel round it first.
+const TILT: [&[u8; 21]; 21] = [
+    b"..##.................",
+    b".####................",
+    b"######...............",
+    b"#####.#..............",
+    b".###.###.............",
+    b"..#.#####............",
+    b"...#####.....##......",
+    b"....###########......",
+    b".....#.#######.......",
+    b".......#######.......",
+    b".......#######.......",
+    b".......#######.......",
+    b"........######.#.....",
+    b".........########....",
+    b".............#####...",
+    b"............#####.#..",
+    b".............###.###.",
+    b"..............#.#####",
+    b"...............######",
+    b"................####.",
+    b".................##..",
+];
+
+fn sat_icon_tilt(lcd: &mut impl Panel, x: i32, y: i32, c: u16, outline: bool) {
+    let (ox, oy) = (x - 10, y - 10); // the drawing's middle (the body) on x, y
+    let each = |f: &mut dyn FnMut(i32, i32)| {
+        for (r, row) in TILT.iter().enumerate() {
+            for (k, &b) in row.iter().enumerate() {
+                if b == b'#' {
+                    f(ox + k as i32, oy + r as i32);
+                }
+            }
+        }
+    };
+    if outline {
+        each(&mut |px, py| lcd.fill(px - 1, py - 1, 3, 3, ferrite_ui::gfx::BLACK));
+    }
+    each(&mut |px, py| lcd.fill(px, py, 1, 1, c));
+}
+
 /// W8CPT-SpaceOdyssey950 (R29): the boot screen's alien, small, in the sky plot's lower left corner (for fun): 13 x 15
 /// px, '#' its head, '.' the ground (its eyes show the ground through them).
 const ALIEN: [&[u8; 13]; 15] = [
@@ -578,7 +622,8 @@ fn timeline(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, y: i32) {
         return;
     }
     let c = if up { GREEN } else { AMBER };
-    ferrite_ui::canvas::banded(lcd, 0, y, 240, 54, BG, |lcd| {
+    // R31: the band starts 4 px higher, room for the larger tilted satellite
+    ferrite_ui::canvas::banded(lcd, 0, y - 4, 240, 58, BG, |lcd| {
         let (x0, wd) = (12, 216);
         let _bar = w::overlap_ok(); // the marks on the bar
         lcd.fill_r(x0, y + 7, wd, 3, 1, LINE);
@@ -587,7 +632,8 @@ fn timeline(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, y: i32) {
         let mx = x0 + wd * p.tmax as i32 / (p.dur as i32).max(1);
         lcd.fill(mx, y + 2, 2, 13, SUB);
         // R29: the satellite on its line too, red until it rises; R30: white with a black outline while up
-        if up { sat_icon_white(lcd, fx, y + 8, 6) } else { sat_icon(lcd, fx, y + 8, 6, RED) }
+        // R31: turned 45° and a little larger
+        if up { sat_icon_tilt(lcd, fx, y + 8, ferrite_ui::gfx::WHITE, true) } else { sat_icon_tilt(lcd, fx, y + 8, RED, false) }
         lcd.text4(8, y + 30, a.as_bytes(), &UI_12, SUB, BG);
         w::field(lcd, 70, 100, y + 18, y + 34, y + 30, mid.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Center) });
         w::field(lcd, 170, 62, y + 18, y + 34, y + 30, z.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });

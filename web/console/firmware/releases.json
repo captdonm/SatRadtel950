@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R31",
+   "version": "0.9.21",
+   "build": "ad2ef42+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R31.ffw",
+   "notes": "Timeline satellite bigger and tilted 45 degrees: white with a black outline during the pass, red before the rise"
+  },
+  {
    "release": "R30",
    "version": "0.9.21",
    "build": "d905ff2+",
