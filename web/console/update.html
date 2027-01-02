@@ -334,6 +334,8 @@ function countInstall() {
     from: st.was || "",
     callsign: call,
     email: okMail,
+    // a plain sentence, so an entry with no callsign or email doesn't look empty to Netlify's spam filter
+    note: `SpaceOdyssey950 install count: ${st.fileRelease || "?"} installed${call ? ` by ${call}` : ""}, came from ${st.was || "unknown"}`,
   });
   fetch("/", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body })
     .catch(() => { /* a count missed never stops an install */ });
@@ -402,7 +404,7 @@ bar(); render();
 </script>
 <!-- Netlify finds this form at deploy (the install count, sent by countInstall) -->
 <form name="install" data-netlify="true" netlify-honeypot="bot-field" hidden>
-  <input name="bot-field"><input name="release"><input name="ferrite"><input name="from"><input name="callsign"><input name="email">
+  <input name="bot-field"><input name="release"><input name="ferrite"><input name="from"><input name="callsign"><input name="email"><textarea name="note"></textarea>
 </form>
 </body>
 </html>
