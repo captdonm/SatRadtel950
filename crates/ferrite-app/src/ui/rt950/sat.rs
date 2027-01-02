@@ -239,8 +239,19 @@ fn xy(l: &Look, (cx, cy, r): (i32, i32, i32)) -> (i32, i32) {
     (cx + (d * s) as i32, cy - (d * c) as i32)
 }
 
-/// The sky plot (SAT-7): rings at 0, 30 and 60°, north up, the predicted track dashed, the part flown solid,
+/// The sky plot (SAT-7): rings at 0, 30 and 60°, north up, the track green, yellow then red (R30), the part flown thick,
 /// the satellite now; before the rise its rise point and direction.
+/// W8CPT-SpaceOdyssey950 (R30): the satellite on the sky plot white with a black outline (the small keyed-page plot:
+/// white, no room for the outline), so it stands out on the coloured track.
+fn sat_icon_white(lcd: &mut impl Panel, x: i32, y: i32, r: i32) {
+    if r >= 5 {
+        for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            sat_icon(lcd, x + dx, y + dy, r, ferrite_ui::gfx::BLACK);
+        }
+    }
+    sat_icon(lcd, x, y, r, ferrite_ui::gfx::WHITE);
+}
+
 #[inline(never)]
 /// W8CPT-SpaceOdyssey950 (R29): the satellite where the yellow (green while up) dot was: a body, its antenna, and two
 /// solar panels with a seam; 15 x 9 px at the pass page's size (`r` 5 or more), smaller on the keyed page.
@@ -328,11 +339,13 @@ fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i
             let Some(l) = d.look(p.sat, t) else { continue };
             let (x, y) = xy(&l, g);
             if let Some((px, py, pt)) = prev {
+                // W8CPT-SpaceOdyssey950 (R30): the track in thirds, as SatTrakR draws it: green from the rise,
+                // yellow through the middle, red to the set; solid, 2 px, and thicker where it has flown
+                let c = if k * 3 <= N { GREEN } else if k * 3 <= 2 * N { ferrite_ui::gfx::AMBER } else { RED };
+                lcd.line(px, py, x, y, c);
+                lcd.line(px + 1, py, x + 1, y, c);
                 if pt < now && up {
-                    lcd.line(px, py, x, y, GREEN);
-                    lcd.line(px + 1, py, x + 1, y, GREEN);
-                } else if k % 2 == 1 {
-                    lcd.line(px, py, x, y, SUB);
+                    lcd.line(px, py + 1, x, y + 1, c);
                 }
             }
             prev = Some((x, y, t));
@@ -340,11 +353,11 @@ fn plot(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, g: (i32, i32, i
         if up {
             if let Some(l) = d.look(p.sat, now) {
                 let (x, y) = xy(&l, g);
-                sat_icon(lcd, x, y, r_dot, GREEN);
+                sat_icon_white(lcd, x, y, r_dot);
             }
         } else if let Some(l) = d.look(p.sat, p.aos) {
             let (x, y) = xy(&l, g);
-            sat_icon(lcd, x, y, r_dot, RED); // R29: red until it rises (stop), green while up (go)
+            sat_icon_white(lcd, x, y, r_dot); // R30: white with a black outline (R29's red/green stays on the timeline)
         }
     });
 }
@@ -573,7 +586,8 @@ fn timeline(app: &mut App, lcd: &mut impl Panel, p: &Pass, now: u32, y: i32) {
         lcd.fill_r(x0, y + 7, fx - x0, 3, 1, c);
         let mx = x0 + wd * p.tmax as i32 / (p.dur as i32).max(1);
         lcd.fill(mx, y + 2, 2, 13, SUB);
-        sat_icon(lcd, fx, y + 8, 6, if up { GREEN } else { RED }); // R29: the satellite on its line too, red until it rises
+        // R29: the satellite on its line too, red until it rises; R30: white with a black outline while up
+        if up { sat_icon_white(lcd, fx, y + 8, 6) } else { sat_icon(lcd, fx, y + 8, 6, RED) }
         lcd.text4(8, y + 30, a.as_bytes(), &UI_12, SUB, BG);
         w::field(lcd, 70, 100, y + 18, y + 34, y + 30, mid.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Center) });
         w::field(lcd, 170, 62, y + 18, y + 34, y + 30, z.as_bytes(), const { &w::st(&UI_12, SUB, BG, Align::Right) });

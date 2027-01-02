@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R30",
+   "version": "0.9.21",
+   "build": "d905ff2+",
+   "kind": "tx",
+   "date": "2027-01-01",
+   "file": "SpaceOdyssey950-R30.ffw",
+   "notes": "Radar track in SatTrakR colors: green from the rise, yellow in the middle, red to the set | Satellite white with a black outline on the radar and the timeline during a pass"
+  },
+  {
    "release": "R29",
    "version": "0.9.21",
    "build": "21d73fe+",
