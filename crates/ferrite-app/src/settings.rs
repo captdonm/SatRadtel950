@@ -166,7 +166,7 @@ pub const APRS_SHARE: ferrite_core::strtab::List = ferrite_core::strtab::List("A
 /// SAT-22 (decision 341): the satellite options' minimum elevation, whole degrees: a pass whose highest point is
 /// lower isn't listed. 10° to start.
 pub const SAT_MIN_EL: [u8; 5] = [0, 5, 10, 15, 20];
-pub const SAT_MIN_EL_START: u8 = 2;
+pub const SAT_MIN_EL_START: u8 = 0; // W8CPT-SpaceOdyssey950 (R32): 0°, every pass (Ferrite: 2, 10°)
 
 /// FM broadcast step (0 2 6 1) in 10 kHz units, and its names.
 pub const FM_STEPS: [(u16, &str); 3] = [(5, "50 kHz"), (10, "100 kHz"), (20, "200 kHz")];

@@ -108,7 +108,7 @@ pub(super) fn list(app: &mut App, lcd: &mut impl Panel, s: SatScr) {
         let nm = name_of(app, s.filter);
         let _ = uwrite!(l, "{} \u{b7} {} passes", crate::screens::lists::Txt(nm.as_bytes()), n);
     } else {
-        let _ = uwrite!(l, "{} passes in 24 h", n);
+        let _ = uwrite!(l, "{} passes ahead", n); // R32: each satellite's next passes, not always all 24 h
     }
     // SAT-9: the oldest elements' age, read from every satellite only when the line is drawn (each a record read
     // from the SPI flash on the radio): its key is the source's version and the hour

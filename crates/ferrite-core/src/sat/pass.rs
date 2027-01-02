@@ -6,8 +6,9 @@
 use super::look::{Observer, Tracker};
 use super::SatSource;
 
-/// Passes kept (SAT-6).
-pub const MAX: usize = 64;
+/// Passes kept (SAT-6). W8CPT-SpaceOdyssey950 (R32): 80, up from Ferrite's 64 (12 bytes each; 160 left the stack
+/// 868 B short, stackcheck): each satellite gets its share of them (`Plan::share`), so all are listed.
+pub const MAX: usize = 80;
 /// How far ahead (SAT-6) and the coarse step.
 pub const SPAN_S: u32 = 86_400;
 pub const STEP_S: u32 = 30;
@@ -230,6 +231,10 @@ impl Plan {
             if !s.probe && s.aos.is_none() && self.n as usize == MAX && s.prev_t >= self.passes[MAX - 1].aos {
                 return false;
             }
+            // R32: this satellite has its share; the rest of its passes wouldn't be listed
+            if !s.probe && s.aos.is_none() && self.nf as usize >= self.share() {
+                return false;
+            }
             let el = el_at(&s.tr, s.t);
             *left = left.saturating_sub(1);
             self.work += 1;
@@ -287,9 +292,16 @@ impl Plan {
         s.t <= end
     }
 
-    /// The satellite just done: its passes into the list together.
+    /// W8CPT-SpaceOdyssey950 (R32): each satellite's share of the list, its next passes only, so every satellite
+    /// loaded is on the list (Ferrite keeps the earliest 64 of all, and a satellite rising late then isn't listed at
+    /// all); an alarm's one satellite (`only`) gets the whole list.
+    fn share(&self) -> usize {
+        if self.only.is_some() { MAX } else { (MAX / self.count.max(1) as usize).max(1) }
+    }
+
+    /// The satellite just done: its passes into the list together (its share of them, R32).
     fn merge(&mut self) {
-        for k in 0..self.nf as usize {
+        for k in 0..(self.nf as usize).min(self.share()) {
             self.insert(self.fresh[k]);
         }
         self.nf = 0;
@@ -362,17 +374,18 @@ fn top(tr: &Tracker, t: u32, aos: u32, los: u32) -> (u32, f32, u32) {
 mod tests {
     use super::*;
 
-    /// SAT-6: up to 64 passes in rise order, the latest dropped when full.
+    /// SAT-6: up to MAX passes in rise order, the latest dropped when full.
     #[test]
     fn insert_keeps_order_and_drops_the_latest() {
         let mut p = Plan::new();
-        for k in 0..70u32 {
-            p.insert(Pass { aos: 1000 + (k * 37 % 70) * 10, ..Default::default() });
+        let k_all = MAX as u32 + 6;
+        for k in 0..k_all {
+            p.insert(Pass { aos: 1000 + (k * 37 % k_all) * 10, ..Default::default() });
         }
         assert_eq!(p.n as usize, MAX);
         assert!(p.list().windows(2).all(|w| w[0].aos <= w[1].aos));
         assert_eq!(p.list()[0].aos, 1000);
-        assert_eq!(p.list()[MAX - 1].aos, 1000 + 63 * 10, "the six latest dropped");
+        assert_eq!(p.list()[MAX - 1].aos, 1000 + (MAX as u32 - 1) * 10, "the six latest dropped");
     }
 
     #[test]

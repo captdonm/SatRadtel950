@@ -1,6 +1,15 @@
 {
  "releases": [
   {
+   "release": "R32",
+   "version": "0.9.21",
+   "build": "19deb6c+",
+   "kind": "tx",
+   "date": "2027-01-02",
+   "file": "SpaceOdyssey950-R32.ffw",
+   "notes": "Every loaded satellite on the pass list: each gets its share of 80 passes, so none go missing | Lowest pass starts at 0 degrees | Heading says N passes ahead"
+  },
+  {
    "release": "R31",
    "version": "0.9.21",
    "build": "ad2ef42+",

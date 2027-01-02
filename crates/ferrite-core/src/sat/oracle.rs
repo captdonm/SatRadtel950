@@ -283,22 +283,33 @@ fn soonest_satellite_first() {
     }
 }
 
-/// SAT-6: with more passes than fit, the 64 kept are the earliest by rise time, whatever order they were found in.
+/// SAT-6, R32: with more passes than fit, each satellite keeps its share (its next MAX / satellites passes), so every
+/// satellite is listed; the list is in rise order.
 #[test]
-fn cap_keeps_the_earliest_64() {
+fn cap_keeps_each_satellites_next_passes() {
     let fx = fixture();
     let sats: Vec<Sat> = fx.iter().map(|(_, e)| Sat { el: *e, ..Default::default() }).collect();
     let obs = Observer::new(453_000_000, -757_000_000, 70);
     let t0 = fx.iter().map(|(_, e)| e.epoch_unix()).max().unwrap();
-    let span = 3 * 86_400;
+    let span = 7 * 86_400;
     let all = each_alone(&sats, obs, t0, span);
-    assert!(all.len() > super::pass::MAX, "{} passes", all.len());
+    let share = (super::pass::MAX / sats.len()).max(1);
     let mut p = Plan::new();
     p.restart(t0, 1, Some(obs));
     p.span = span;
     while !p.step(&List(&sats), 300) {}
     let key = |v: &[super::pass::Pass]| v.iter().map(|q| (q.sat, q.aos)).collect::<Vec<_>>();
-    assert_eq!(key(p.list()), key(&all[..super::pass::MAX]));
+    let mut want: Vec<_> = (0..sats.len() as u8)
+        .flat_map(|i| all.iter().filter(move |q| q.sat == i).take(share).copied())
+        .collect();
+    want.sort_by_key(|q| q.aos);
+    assert!(p.list().windows(2).all(|w| w[0].aos <= w[1].aos));
+    assert_eq!(key(p.list()), key(&want));
+    for i in 0..sats.len() as u8 {
+        if all.iter().any(|q| q.sat == i) {
+            assert!(p.list().iter().any(|q| q.sat == i), "satellite {i} listed");
+        }
+    }
 }
 
 /// SAT-6, SAT-22: a minimum elevation leaves out the passes whose highest point is under it, and the list fills

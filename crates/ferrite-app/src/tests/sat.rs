@@ -290,6 +290,9 @@ fn hold_menu_on_every_satellite_page() {
 #[test]
 fn minimum_elevation_on_the_options_page() {
     let mut t = sat_app(crate::sat::SIM_T0);
+    // W8CPT-SpaceOdyssey950 (R32): 0 degrees to start; this test walks the steps from 10
+    assert_eq!(t.app.settings().sat_min_el, 0, "R32: 0 degrees to start");
+    t.app.set.sat_min_el = 2;
     t.open(crate::screens::nav::Dest::Satellites);
     t.wait(3000);
     let d = |t: &T| (0..t.app.sat_data().passes()).filter_map(|i| t.app.sat_data().pass(i)).collect::<Vec<_>>();
